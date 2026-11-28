@@ -15,6 +15,11 @@ export type AtlasContext = {
 	api: {
 		/** Call a function the extension declares in `functions`; runs in its server part. */
 		call<T = unknown>(fn: string, input?: unknown): Promise<T>;
+		/**
+		 * URL of a function that answers with a file (`ctx.file`), for links and `<img>`:
+		 * inline for images, PDFs and plain text when `inline` is set, a download otherwise.
+		 */
+		fileUrl(fn: string, input?: unknown, options?: { inline?: boolean }): string;
 	};
 	/** Navigate inside the organisation: `navigate('x/<extension>/<page>')` or an absolute path. */
 	navigate(path: string): Promise<void>;
