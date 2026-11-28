@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { checkManifest, type ExtensionManifest } from './manifest.js';
 import { MANIFEST_FILE, packFiles, SIGNATURE_FILE, signFiles } from './package.js';
 
@@ -44,14 +45,38 @@ export function readManifest(root: string, image?: string): ExtensionManifest {
 	return checked.manifest;
 }
 
+/**
+ * Import a build tool from the extension project, not from wherever the SDK is installed
+ * (a linked SDK has its own node_modules; two Vite copies do not mix).
+ */
+async function importFromProject<T>(root: string, name: string): Promise<T> {
+	for (let dir = resolve(root); ; dir = dirname(dir)) {
+		const candidate = join(dir, 'node_modules', name);
+		if (existsSync(join(candidate, 'package.json'))) {
+			const pkg = JSON.parse(readFileSync(join(candidate, 'package.json'), 'utf8'));
+			const pick = (entry: unknown): string | undefined =>
+				typeof entry === 'string'
+					? entry
+					: entry && typeof entry === 'object'
+						? pick((entry as Record<string, unknown>).import ?? (entry as Record<string, unknown>).default)
+						: undefined;
+			const exported = pkg.exports && typeof pkg.exports === 'object' && '.' in pkg.exports ? pkg.exports['.'] : pkg.exports;
+			const entry = pick(exported) ?? pkg.module ?? pkg.main ?? 'index.js';
+			return (await import(pathToFileURL(join(candidate, entry)).href)) as T;
+		}
+		if (dirname(dir) === dir) break;
+	}
+	return (await import(name)) as T;
+}
+
 async function bundleUi(root: string, outDir: string) {
 	const entry = ['ui/index.ts', 'ui/index.js'].map((path) => join(root, path)).find(existsSync);
 	if (!entry) return false;
 	let vite: typeof import('vite');
 	let svelte: typeof import('@sveltejs/vite-plugin-svelte');
 	try {
-		vite = await import('vite');
-		svelte = await import('@sveltejs/vite-plugin-svelte');
+		vite = await importFromProject(root, 'vite');
+		svelte = await importFromProject(root, '@sveltejs/vite-plugin-svelte');
 	} catch {
 		throw new Error('Building the UI needs vite, svelte and @sveltejs/vite-plugin-svelte as dev dependencies');
 	}
