@@ -107,7 +107,7 @@ the egress gateway for that organisation. An `authorization` header you pass to 
 goes to the target; the invocation token never does.
 
 A function can answer with a file instead of JSON; Atlas serves it at
-`/dashboard/<org>/api/x/<id>/file/<fn>` (`atlas.api.fileUrl(fn, input)` in the UI), inline for
+`/api/v1/organizations/<org>/extensions/<id>/functions/<fn>` (`atlas.api.fileUrl(fn, input)` in the UI), inline for
 images, PDFs and plain text, as a download otherwise (25 MB at most):
 
 ```ts
@@ -226,7 +226,7 @@ outside). Declare endpoints:
 "inbound": [{ "name": "webhooks", "function": "webhook", "methods": ["POST"] }]
 ```
 
-Atlas serves them at `/api/v1/x/<id>/<organization>/<name>/<path…>`. Callers send an inbound
+Atlas serves them at `/api/v1/organizations/<organization>/extensions/<id>/inbound/<name>/<path…>`. Callers send an inbound
 token the organisation creates on the extension's Configure page (`Authorization: Bearer
 atlasi_…`). The function runs without a user and gets the method, the rest of the path, the
 query, allow-listed headers and the raw body (1 MB at most); it answers

@@ -317,7 +317,7 @@ export const extensionManifestSchema = z
 			.default([]),
 		/**
 		 * Endpoints external systems call through Atlas, at
-		 * `/api/v1/x/<id>/<organization>/<name>/…`, with an inbound token of that organisation.
+		 * `/api/v1/organizations/<organization>/extensions/<id>/inbound/<name>/…`, with an inbound token of that organisation.
 		 * The function runs without a user and answers `{ status, headers, body }`.
 		 */
 		inbound: z

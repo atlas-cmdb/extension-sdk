@@ -95,7 +95,7 @@ export type ExtensionJob = (ctx: JobContext) => unknown | Promise<unknown>;
 export type InboundRequest = {
 	endpoint: string;
 	method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-	/** the path after `/api/v1/x/<id>/<organization>/<endpoint>/` (may be empty) */
+	/** the path after `/api/v1/organizations/<organization>/extensions/<id>/inbound/<endpoint>/` (may be empty) */
 	path: string;
 	query: Record<string, string | string[]>;
 	/** allow-listed request headers, lower case (never Authorization or cookies) */
