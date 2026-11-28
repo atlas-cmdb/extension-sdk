@@ -117,6 +117,35 @@ once (`AtlasApiError`, status 409) and says why. To pass `credential` (the name 
 organisation credential, or `local:<name>` for one in the agent's config), the extension also
 needs `agent:credentials`.
 
+### Lifecycle hooks
+
+Declare `"lifecycle": ["install", "upgrade", "uninstall"]` in the manifest and handle them in
+`createExtension`. Atlas calls them per organisation, with a token for the organisation's
+approved scopes and no user:
+
+- `install` when the organisation first enables the extension;
+- `upgrade` when its data is behind the installed version (after an update, or once new
+  scopes are approved);
+- `uninstall` before its data is removed.
+
+```ts
+createExtension({
+	functions: { … },
+	lifecycle: {
+		async install(ctx) {
+			await ctx.api.records('subnets').put('defaults', { prefix: 24 });
+		},
+		async upgrade(ctx, { from, to }) {
+			if (from < '1.1.0') { /* migrate records */ }
+		}
+	}
+}).listen();
+```
+
+Hooks get 60 seconds and may be retried, so make them idempotent. A failing `install` leaves the
+extension disabled for that organisation with your error message; a failing `upgrade` is
+retried later.
+
 Ship the server as an OCI image (any base, runs as non-root with a read-only filesystem,
 listens on `PORT`, default 8080) and pin it: `atlas-ext build --image ghcr.io/acme/hello@sha256:…`.
 
@@ -125,13 +154,43 @@ For local development run `npx atlas-ext dev --atlas http://localhost:5173` and 
 
 ## Installing
 
-An Atlas instance admin uploads the `.atlasx` under **Settings → Extensions**. Atlas only
-accepts packages signed by a publisher key it pins (`SECRET_EXTENSION_TRUSTED_PUBLISHERS`).
+Atlas instance admins install packages from a registry (**Settings → Extensions → Store**) or
+upload an `.atlasx`. Uploads must be signed by a publisher key the instance pins
+(`SECRET_EXTENSION_TRUSTED_PUBLISHERS`); registry packages by a key of their publisher listed in
+the registry's signed index (or pinned).
+
+## Registries
+
+A registry is a static, signed `index.json` (format in `atlas-index.schema.json`). The official
+one is [registry.atlas-cmdb.com](https://registry.atlas-cmdb.com/index.json); private ones are
+added to an instance with `SECRET_EXTENSION_REGISTRIES` and their own key. A registry is a
+directory you build in CI:
+
+```
+registry.json                  { "name": "acme" }
+publishers.json                { "acme": { "name": "Acme", "keys": ["<base64 ed25519>"] } }
+packages/<id>/package.json     { "name", "description", "publisher", "homepage" }
+packages/<id>/<version>.json   one entry per published version (never edited)
+```
+
+```sh
+# add a released version (verifies the publisher signature)
+npx atlas-ext registry entry dist/hello-1.0.0.atlasx --url https://…/hello-1.0.0.atlasx --pub keys/acme.pub --out registry
+# sign and write public/index.json + index.json.sig (expires after 30 days: re-sign on a schedule)
+npx atlas-ext registry build registry --key "$REGISTRY_KEY_FILE" --out public
+npx atlas-ext registry verify public/index.json --pub keys/registry.pub
+```
+
+The signature covers `atlas-index-v1\n<sha256 of index.json>`. Atlas refuses an index with an
+older `serial` than it has seen, and installs nothing from an expired one. Each version entry
+pins the archive's size, sha256 and package digest; Atlas checks them and that the manifest's
+id, version, scopes and image match.
 
 ## Rules Atlas enforces
 
 - Element tags start with `<id>-`.
-- `image` is pinned by `@sha256:` digest; it is required when the package declares `functions`.
+- `image` is pinned by `@sha256:` digest; it is required when the package declares `functions`
+  or `lifecycle` hooks.
 - `scopes` are limited to read scopes plus `asset:write`, `relation:write`, `note:write`,
   `net:host:<host>:<port>` for hosts the server part may reach through the egress proxy, and
   `agent:<action>` (`net.ping`, `net.tcp_probe`, `net.arp_table`, `dns.lookup`, `snmp.get`,

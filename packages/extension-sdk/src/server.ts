@@ -18,6 +18,7 @@ export {
  *   GET  /healthz          liveness
  *   GET  /manifest         the packaged atlas-extension.json
  *   POST /invoke/:fn       run a declared function (UI calls, page `load`)
+ *   POST /hooks/:event     lifecycle: install, upgrade, uninstall (per organisation)
  *
  * Every request from Atlas is signed with Atlas' extension key; unsigned, stale or tampered
  * requests are rejected. Each invocation brings a short-lived token for the Atlas API, scoped
@@ -52,8 +53,24 @@ export type FunctionContext = {
 
 export type ExtensionFunction = (input: any, ctx: FunctionContext) => unknown | Promise<unknown>;
 
+/** Context of a lifecycle hook: like a function call, but for the organisation, without a user. */
+export type LifecycleContext = Omit<FunctionContext, 'user'>;
+
+/**
+ * Lifecycle hooks, declared in the manifest's `lifecycle`. Atlas calls them per organisation:
+ * `install` when it first enables the extension, `upgrade` when its data is behind the
+ * installed version, `uninstall` before its data is removed. They may be retried, so keep them
+ * idempotent; throwing fails the step (a failed install leaves the extension disabled).
+ */
+export type LifecycleHooks = {
+	install?: (ctx: LifecycleContext) => unknown | Promise<unknown>;
+	upgrade?: (ctx: LifecycleContext, versions: { from: string; to: string }) => unknown | Promise<unknown>;
+	uninstall?: (ctx: LifecycleContext) => unknown | Promise<unknown>;
+};
+
 export type ExtensionDefinition = {
 	functions: Record<string, ExtensionFunction>;
+	lifecycle?: LifecycleHooks;
 	/** path of the manifest served at /manifest (default: ./atlas-extension.json) */
 	manifestPath?: string;
 };
@@ -72,6 +89,8 @@ export const SIGNATURE_HEADER = 'x-atlas-signature';
 const MAX_SKEW_SECONDS = 60;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const FUNCTION_TIMEOUT_MS = 14_000;
+const HOOK_TIMEOUT_MS = 58_000;
+const LIFECYCLE_EVENTS = ['install', 'upgrade', 'uninstall'] as const;
 
 type Payload = {
 	token: string;
@@ -175,7 +194,8 @@ export function createExtension(definition: ExtensionDefinition) {
 			}
 		}
 		const invoke = /^\/invoke\/([^/]+)$/.exec(url.pathname);
-		if (request.method !== 'POST' || !invoke) return send(response, 404, { error: 'not found' });
+		const hook = /^\/hooks\/([^/]+)$/.exec(url.pathname);
+		if (request.method !== 'POST' || (!invoke && !hook)) return send(response, 404, { error: 'not found' });
 
 		const body = await readBody(request);
 		const signature = request.headers[SIGNATURE_HEADER];
@@ -183,28 +203,39 @@ export function createExtension(definition: ExtensionDefinition) {
 		if (!verifyRequestSignature(Array.isArray(signature) ? signature[0] : signature, 'POST', url.pathname, body, key))
 			return send(response, 401, { error: 'invalid signature' });
 
-		const name = decodeURIComponent(invoke[1]!);
-		const fn = Object.hasOwn(definition.functions, name) ? definition.functions[name] : undefined;
-		if (!fn) return send(response, 404, { error: `unknown function ${name}` });
-
 		const payload = JSON.parse(body) as Payload;
 		const controller = new AbortController();
-		const timer = setTimeout(() => controller.abort(), FUNCTION_TIMEOUT_MS);
+		const timer = setTimeout(() => controller.abort(), hook ? HOOK_TIMEOUT_MS : FUNCTION_TIMEOUT_MS);
 		request.on('close', () => controller.abort());
-		try {
-			const result = await fn(payload.input, {
-				organization: payload.organization,
-				user: payload.user,
-				settings: payload.settings ?? {},
-				api: new AtlasClient({
-					apiUrl: payload.apiUrl,
-					token: payload.token,
-					organizationId: payload.organization.id,
-					signal: controller.signal
-				}),
-				fetch: egressFetch(payload, controller.signal),
+		const ctx: FunctionContext = {
+			organization: payload.organization,
+			user: payload.user,
+			settings: payload.settings ?? {},
+			api: new AtlasClient({
+				apiUrl: payload.apiUrl,
+				token: payload.token,
+				organizationId: payload.organization.id,
 				signal: controller.signal
-			});
+			}),
+			fetch: egressFetch(payload, controller.signal),
+			signal: controller.signal
+		};
+		try {
+			if (hook) {
+				const event = decodeURIComponent(hook[1]!) as (typeof LIFECYCLE_EVENTS)[number];
+				if (!LIFECYCLE_EVENTS.includes(event)) return send(response, 404, { error: `unknown hook ${event}` });
+				const { user: _user, ...hookCtx } = ctx;
+				const input = (payload.input ?? {}) as { from?: string | null; to?: string };
+				const hooks = definition.lifecycle ?? {};
+				if (event === 'upgrade')
+					await hooks.upgrade?.(hookCtx, { from: input.from ?? '0.0.0', to: input.to ?? '' });
+				else await hooks[event]?.(hookCtx);
+				return send(response, 200, { result: null });
+			}
+			const name = decodeURIComponent(invoke![1]!);
+			const fn = Object.hasOwn(definition.functions, name) ? definition.functions[name] : undefined;
+			if (!fn) return send(response, 404, { error: `unknown function ${name}` });
+			const result = await fn(payload.input, ctx);
 			return send(response, 200, { result: result ?? null });
 		} finally {
 			clearTimeout(timer);

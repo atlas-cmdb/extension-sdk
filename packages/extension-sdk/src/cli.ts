@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildPackage } from './build.js';
 import { checkManifest } from './manifest.js';
+import { buildIndex, serializeIndex, signIndex, verifyIndex, versionEntry, type IndexSignature } from './registry.js';
 import {
 	generatePublisherKey,
 	keyIdOf,
@@ -27,6 +28,13 @@ Usage:
   atlas-ext validate                             check atlas-extension.json
   atlas-ext dev [--port 4100] [--atlas http://localhost:5173] [--entry server/index.ts]
                                                  run the server part locally against a dev Atlas
+
+Registries (static signed index, see docs):
+  atlas-ext registry entry <package.atlasx> --url <download url> [--pub <key>] [--out <registry dir>]
+                                                 version entry for a package (verified with --pub)
+  atlas-ext registry build <registry dir> --key <file> [--out <dir>] [--expires <days>] [--name <name>]
+                                                 write index.json + index.json.sig
+  atlas-ext registry verify <index.json> --pub <base64|file>
 `;
 
 function readKey(path: string | undefined) {
@@ -55,7 +63,10 @@ async function main(argv: string[]) {
 			pub: { type: 'string' },
 			port: { type: 'string' },
 			atlas: { type: 'string' },
-			entry: { type: 'string' }
+			entry: { type: 'string' },
+			url: { type: 'string' },
+			name: { type: 'string' },
+			expires: { type: 'string' }
 		}
 	});
 
@@ -136,6 +147,63 @@ async function main(argv: string[]) {
 				atlas: values.atlas ?? 'http://localhost:5173'
 			});
 			return;
+		}
+		case 'registry': {
+			const [sub, target] = positionals;
+			if (sub === 'entry') {
+				if (!target || !values.url) throw new Error('usage: atlas-ext registry entry <package.atlasx> --url <url>');
+				const result = await versionEntry(readFileSync(target), {
+					url: values.url,
+					publisherKeys: values.pub ? [readPublicKey(values.pub)] : undefined
+				});
+				if (!values.out) {
+					console.log(JSON.stringify(result.entry, null, '	'));
+					return;
+				}
+				const folder = join(resolve(values.out), 'packages', result.id);
+				mkdirSync(folder, { recursive: true });
+				const info = join(folder, 'package.json');
+				if (!existsSync(info)) {
+					const { name, description, publisher, homepage, icon } = result.manifest as Record<string, string | undefined>;
+					writeFileSync(info, `${JSON.stringify({ name, description, publisher, homepage, icon }, null, '	')}
+`);
+				}
+				const file = join(folder, `${result.entry.version}.json`);
+				if (existsSync(file)) throw new Error(`${file} exists: a published version never changes`);
+				writeFileSync(file, `${JSON.stringify(result.entry, null, '	')}
+`);
+				console.log(`wrote ${file}`);
+				return;
+			}
+			if (sub === 'build') {
+				if (!target) throw new Error('usage: atlas-ext registry build <registry dir> --key <file>');
+				const index = buildIndex(resolve(target), {
+					name: values.name,
+					expiresInDays: values.expires ? Number(values.expires) : undefined
+				});
+				const bytes = serializeIndex(index);
+				const signature = signIndex(bytes, readKey(values.key));
+				const out = resolve(values.out ?? join(target, 'public'));
+				mkdirSync(out, { recursive: true });
+				writeFileSync(join(out, 'index.json'), bytes);
+				writeFileSync(join(out, 'index.json.sig'), `${JSON.stringify(signature)}
+`);
+				const count = Object.values(index.packages).reduce((sum, pkg) => sum + pkg.versions.length, 0);
+				console.log(
+					`${join(out, 'index.json')}: ${Object.keys(index.packages).length} package(s), ${count} version(s), serial ${index.serial}, key ${signature.keyId}, expires ${index.expires_at}`
+				);
+				return;
+			}
+			if (sub === 'verify') {
+				if (!target) throw new Error('usage: atlas-ext registry verify <index.json> --pub <key>');
+				const bytes = readFileSync(target);
+				const signature = JSON.parse(readFileSync(`${target}.sig`, 'utf8')) as IndexSignature;
+				const ok = verifyIndex(bytes, signature, readPublicKey(values.pub));
+				console.log(ok ? `valid index signature (key ${signature.keyId})` : 'INVALID index signature');
+				if (!ok) process.exitCode = 1;
+				return;
+			}
+			throw new Error('usage: atlas-ext registry entry|build|verify …');
 		}
 		default:
 			console.log(HELP);

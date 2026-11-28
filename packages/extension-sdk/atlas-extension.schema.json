@@ -170,6 +170,19 @@
 				]
 			}
 		},
+		"lifecycle": {
+			"default": [],
+			"maxItems": 3,
+			"type": "array",
+			"items": {
+				"type": "string",
+				"enum": [
+					"install",
+					"upgrade",
+					"uninstall"
+				]
+			}
+		},
 		"contributes": {
 			"default": {},
 			"type": "object",

@@ -189,6 +189,11 @@ export const extensionManifestSchema = z
 			.array(z.object({ name: fnName, permission }))
 			.max(50)
 			.default([]),
+		/** lifecycle hooks the server part handles: install, upgrade, uninstall */
+		lifecycle: z
+			.array(z.enum(['install', 'upgrade', 'uninstall']))
+			.max(3)
+			.default([]),
 		contributes: contributes.default({})
 	})
 	.strict();
@@ -243,6 +248,10 @@ export function checkManifest(
 			errors.push(`contributes.widgets: defaultSize of "${widget.id}" is not in sizes`);
 	if (functions.size > 0 && !manifest.image)
 		errors.push('image: required when the package declares functions');
+	if (manifest.lifecycle.length > 0 && !manifest.image)
+		errors.push('image: required when the package declares lifecycle hooks');
+	if (new Set(manifest.lifecycle).size !== manifest.lifecycle.length)
+		errors.push('lifecycle: duplicate hook');
 	const settingNames = manifest.settings.map((s) => s.name);
 	if (new Set(settingNames).size !== settingNames.length) errors.push('settings: duplicate name');
 	for (const s of manifest.settings)

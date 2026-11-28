@@ -15,6 +15,7 @@ let extension: Server;
 let api: Server;
 let base: string;
 const seen: { url?: string; auth?: string } = {};
+const hooks: unknown[] = [];
 
 beforeAll(async () => {
 	process.env.ATLAS_CORE_KEY = JSON.stringify(core.publicKey.export({ format: 'jwk' }));
@@ -32,6 +33,13 @@ beforeAll(async () => {
 				},
 				fail() {
 					throw new ExtensionError(422, 'nope');
+				}
+			},
+			lifecycle: {
+				install: (ctx) => void hooks.push(['install', ctx.organization.id, 'user' in ctx]),
+				upgrade(ctx, versions) {
+					if (versions.to === '9.9.9') throw new ExtensionError(409, 'cannot migrate');
+					hooks.push(['upgrade', versions]);
 				}
 			}
 		}).handler
@@ -53,6 +61,36 @@ const payload = (input: unknown) =>
 		settings: {},
 		input
 	});
+
+describe('lifecycle hooks', () => {
+	const hook = (event: string, input: unknown, sig?: string) => {
+		const body = payload(input);
+		return fetch(`${base}/hooks/${event}`, {
+			method: 'POST',
+			headers: { 'x-atlas-signature': sig ?? signature(`/hooks/${event}`, body) },
+			body
+		});
+	};
+
+	it('runs signed hooks without a user and passes the versions to upgrade', async () => {
+		expect((await hook('install', { event: 'install', from: null, to: '1.0.0' })).status).toBe(200);
+		expect((await hook('upgrade', { event: 'upgrade', from: '1.0.0', to: '1.1.0' })).status).toBe(200);
+		expect(hooks).toEqual([
+			['install', 'org-a', false],
+			['upgrade', { from: '1.0.0', to: '1.1.0' }]
+		]);
+		// declared nowhere in the definition: nothing to do, still fine
+		expect((await hook('uninstall', { event: 'uninstall' })).status).toBe(200);
+	});
+
+	it('reports a failing hook, refuses unknown events and bad signatures', async () => {
+		const failed = await hook('upgrade', { from: '1.0.0', to: '9.9.9' });
+		expect(failed.status).toBe(409);
+		expect(await failed.json()).toEqual({ error: 'cannot migrate' });
+		expect((await hook('exec', {})).status).toBe(404);
+		expect((await hook('install', {}, signature('/hooks/upgrade', payload({})))).status).toBe(401);
+	});
+});
 
 describe('extension server', () => {
 	it('answers health checks', async () => {
