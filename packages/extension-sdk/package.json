@@ -1,0 +1,42 @@
+{
+	"name": "@atlas-cmdb/extension-sdk",
+	"version": "0.1.0",
+	"description": "Build, sign and run Atlas CMDB extensions",
+	"license": "MIT",
+	"type": "module",
+	"repository": { "type": "git", "url": "git+https://github.com/atlas-cmdb/extension-sdk.git", "directory": "packages/extension-sdk" },
+	"bin": { "atlas-ext": "./dist/cli.js" },
+	"exports": {
+		".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+		"./manifest": { "types": "./dist/manifest.d.ts", "default": "./dist/manifest.js" },
+		"./atlas-extension.schema.json": "./atlas-extension.schema.json"
+	},
+	"files": ["dist", "atlas-extension.schema.json", "README.md"],
+	"engines": { "node": ">=20" },
+	"scripts": {
+		"build": "tsc -p tsconfig.json && node dist/schema.js > atlas-extension.schema.json",
+		"test": "vitest run"
+	},
+	"dependencies": {
+		"semver": "^7.8.6",
+		"tar-stream": "^3.3.0",
+		"zod": "^4.6.7"
+	},
+	"peerDependencies": {
+		"@sveltejs/vite-plugin-svelte": ">=6",
+		"svelte": ">=5",
+		"vite": ">=7"
+	},
+	"peerDependenciesMeta": {
+		"@sveltejs/vite-plugin-svelte": { "optional": true },
+		"svelte": { "optional": true },
+		"vite": { "optional": true }
+	},
+	"devDependencies": {
+		"@types/node": "^24.0.0",
+		"@types/semver": "^7.8.0",
+		"@types/tar-stream": "^3.1.5",
+		"typescript": "^5.9.0",
+		"vitest": "^4.0.0"
+	}
+}

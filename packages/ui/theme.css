@@ -1,0 +1,291 @@
+/*
+ * @atlas-cmdb/ui: the Atlas look for extension UIs.
+ *
+ * Custom elements render in a shadow root, which Atlas' global styles do not reach.
+ * Atlas adopts this sheet into every extension element's shadow root, so an extension
+ * written with plain HTML (button, input, select, table, headings) and the few `atlas-*`
+ * classes below looks like the rest of Atlas, in light and dark mode.
+ *
+ * Colours come from the live theme (custom properties inherit into shadow roots).
+ * Everything is in `@layer atlas-base`, so an extension's own styles always win.
+ */
+
+@layer atlas-base {
+	:host {
+		--atlas-font: var(--font-family-base, 'Poppins', sans-serif);
+		--atlas-font-code:
+			SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+		--atlas-font-size: 0.925rem;
+		--atlas-font-size-sm: 0.75rem;
+		--atlas-line-height: 1.6;
+
+		--atlas-space-xs: 0.25rem;
+		--atlas-space-sm: 0.5rem;
+		--atlas-space-md: 1rem;
+		--atlas-space-lg: 1.5rem;
+		--atlas-space-xl: 2rem;
+
+		--atlas-radius-sm: 0.375rem;
+		--atlas-radius-md: 0.5rem;
+		--atlas-radius-lg: 0.75rem;
+
+		--atlas-color-text: var(--color-text-primary);
+		--atlas-color-text-muted: var(--color-text-secondary);
+		--atlas-color-surface: var(--color-background-primary);
+		--atlas-color-surface-raised: var(--color-background-secondary);
+		--atlas-color-surface-sunken: var(--color-background-tertiary);
+		--atlas-color-border: var(--color-border-primary);
+		--atlas-color-primary: var(--color-primary);
+		--atlas-color-primary-contrast: var(--color-primary-contrast);
+
+		display: block;
+		color: var(--atlas-color-text);
+		font-family: var(--atlas-font);
+		font-size: var(--atlas-font-size);
+		line-height: var(--atlas-line-height);
+	}
+
+	*,
+	*::before,
+	*::after {
+		box-sizing: border-box;
+	}
+
+	h1,
+	h2,
+	h3,
+	h4 {
+		margin: 0 0 var(--atlas-space-sm);
+		line-height: 1.3;
+		font-weight: 600;
+	}
+
+	h1 {
+		font-size: 2rem;
+	}
+
+	h2 {
+		font-size: 1.5rem;
+	}
+
+	h3 {
+		font-size: 1.125rem;
+	}
+
+	h4 {
+		font-size: 0.975rem;
+	}
+
+	p {
+		margin: 0 0 var(--atlas-space-sm);
+	}
+
+	a {
+		color: var(--atlas-color-primary);
+		text-decoration: none;
+	}
+
+	a:hover {
+		text-decoration: underline;
+	}
+
+	code,
+	pre {
+		font-family: var(--atlas-font-code);
+		font-size: 0.85em;
+	}
+
+	pre {
+		margin: 0;
+		padding: var(--atlas-space-sm) var(--atlas-space-md);
+		border-radius: var(--atlas-radius-md);
+		background: var(--atlas-color-surface-sunken);
+		overflow: auto;
+	}
+
+	/* Buttons: default look; `data-variant` = primary | success | warning | danger | info | link */
+	button {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--atlas-space-xs);
+		padding: 8px 12px;
+		font: inherit;
+		font-size: 14px;
+		line-height: 1.2;
+		border: 1px solid var(--atlas-color-border);
+		border-radius: var(--atlas-radius-lg);
+		background: var(--atlas-color-surface-raised);
+		color: var(--atlas-color-text);
+		cursor: pointer;
+		transition:
+			background-color 0.15s ease,
+			border-color 0.15s ease,
+			opacity 0.15s ease;
+	}
+
+	button:hover:not(:disabled) {
+		background: var(--atlas-color-surface-sunken);
+	}
+
+	button:focus-visible,
+	input:focus-visible,
+	select:focus-visible,
+	textarea:focus-visible {
+		outline: 2px solid var(--atlas-color-primary);
+		outline-offset: 2px;
+	}
+
+	button:disabled {
+		opacity: 0.55;
+		cursor: default;
+	}
+
+	button[data-size='sm'] {
+		padding: 6px 12px;
+		font-size: 12px;
+	}
+
+	button[data-variant='primary'],
+	button[data-variant='success'],
+	button[data-variant='warning'],
+	button[data-variant='danger'],
+	button[data-variant='info'] {
+		--accent: var(--color-primary);
+		--accent-contrast: var(--color-primary-contrast);
+		border-color: var(--accent);
+		background: var(--accent);
+		color: var(--accent-contrast, #fff);
+	}
+
+	button[data-variant='success'] {
+		--accent: var(--color-success);
+		--accent-contrast: var(--color-success-contrast);
+	}
+
+	button[data-variant='warning'] {
+		--accent: var(--color-warning);
+		--accent-contrast: var(--color-warning-contrast);
+	}
+
+	button[data-variant='danger'] {
+		--accent: var(--color-danger);
+		--accent-contrast: var(--color-danger-contrast);
+	}
+
+	button[data-variant='info'] {
+		--accent: var(--color-info);
+		--accent-contrast: var(--color-info-contrast);
+	}
+
+	button[data-variant]:not([data-variant='link']):hover:not(:disabled) {
+		background: color-mix(in srgb, var(--accent) 88%, black);
+	}
+
+	button[data-variant='link'] {
+		padding: 0;
+		border: 0;
+		background: none;
+		color: var(--atlas-color-primary);
+		font-size: inherit;
+	}
+
+	button[data-variant='link']:hover:not(:disabled) {
+		background: none;
+		text-decoration: underline;
+	}
+
+	/* Form controls */
+	input,
+	select,
+	textarea {
+		width: 100%;
+		padding: 8px 10px;
+		font: inherit;
+		color: var(--atlas-color-text);
+		background: var(--atlas-color-surface);
+		border: 1px solid var(--atlas-color-border);
+		border-radius: var(--atlas-radius-md);
+	}
+
+	input[type='checkbox'],
+	input[type='radio'] {
+		width: auto;
+		accent-color: var(--atlas-color-primary);
+	}
+
+	label {
+		display: flex;
+		flex-direction: column;
+		gap: var(--atlas-space-xs);
+		font-weight: 500;
+	}
+
+	/* Tables */
+	table {
+		width: 100%;
+		border-collapse: collapse;
+	}
+
+	th,
+	td {
+		padding: var(--atlas-space-sm) 0.6rem;
+		border-bottom: 1px solid var(--atlas-color-border);
+		text-align: left;
+		vertical-align: top;
+	}
+
+	th {
+		font-weight: 600;
+		color: var(--atlas-color-text-muted);
+		font-size: var(--atlas-font-size-sm);
+		text-transform: uppercase;
+		letter-spacing: 0.03em;
+	}
+
+	tbody tr:hover {
+		background: color-mix(in srgb, var(--atlas-color-surface-sunken) 60%, transparent);
+	}
+
+	/* Utility classes */
+	.atlas-card {
+		padding: var(--atlas-space-md);
+		border: 1px solid var(--atlas-color-border);
+		border-radius: var(--atlas-radius-lg);
+		background: var(--atlas-color-surface);
+	}
+
+	.atlas-stack {
+		display: flex;
+		flex-direction: column;
+		gap: var(--atlas-space-md);
+	}
+
+	.atlas-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--atlas-space-md);
+	}
+
+	.atlas-muted {
+		color: var(--atlas-color-text-muted);
+	}
+
+	.atlas-small {
+		font-size: var(--atlas-font-size-sm);
+	}
+
+	.atlas-error {
+		color: var(--color-danger);
+	}
+
+	.atlas-badge {
+		display: inline-flex;
+		align-items: center;
+		padding: 0.1rem 0.5rem;
+		border-radius: 50vw;
+		font-size: var(--atlas-font-size-sm);
+		background: var(--atlas-color-surface-sunken);
+		color: var(--atlas-color-text-muted);
+	}
+}
