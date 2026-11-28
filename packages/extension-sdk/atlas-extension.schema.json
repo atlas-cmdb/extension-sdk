@@ -183,6 +183,23 @@
 				]
 			}
 		},
+		"runtime": {
+			"default": {
+				"isolation": "shared"
+			},
+			"type": "object",
+			"properties": {
+				"isolation": {
+					"default": "shared",
+					"type": "string",
+					"enum": [
+						"shared",
+						"per-organization"
+					]
+				}
+			},
+			"additionalProperties": false
+		},
 		"contributes": {
 			"default": {},
 			"type": "object",

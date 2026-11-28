@@ -45,6 +45,7 @@ export const indexVersionSchema = z.object({
 	scopes: z.array(z.string()).max(50).default([]),
 	image: z.string().optional(),
 	lifecycle: z.array(z.string()).max(3).optional(),
+	isolation: z.enum(['shared', 'per-organization']).optional(),
 	published_at: z.string().optional(),
 	yanked: z.boolean().optional()
 });
@@ -139,6 +140,7 @@ export async function versionEntry(
 			scopes: manifest.scopes,
 			...(manifest.image ? { image: manifest.image } : {}),
 			...(manifest.lifecycle.length ? { lifecycle: manifest.lifecycle } : {}),
+			...(manifest.runtime.isolation !== 'shared' ? { isolation: manifest.runtime.isolation } : {}),
 			published_at: options.publishedAt ?? new Date().toISOString()
 		}
 	};

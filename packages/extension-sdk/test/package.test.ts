@@ -97,3 +97,15 @@ describe('manifest', () => {
 		expect(checkManifest({ ...manifest, scopes: ['deletion:review'] }).ok).toBe(false);
 	});
 });
+
+describe('runtime isolation', () => {
+	const base = { id: 'probe', name: 'Probe', version: '1.0.0', publisher: 'acme', atlasApi: '^1.0' };
+	it('defaults to shared and needs an image for per-organisation containers', () => {
+		const shared = checkManifest(base);
+		expect(shared.ok && shared.manifest.runtime.isolation).toBe('shared');
+		const isolated = checkManifest({ ...base, runtime: { isolation: 'per-organization' } });
+		expect(isolated.ok ? [] : isolated.errors).toContain('image: required with runtime.isolation per-organization');
+		const bad = checkManifest({ ...base, runtime: { isolation: 'per-user' } });
+		expect(bad.ok).toBe(false);
+	});
+});

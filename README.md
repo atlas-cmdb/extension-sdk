@@ -152,6 +152,21 @@ listens on `PORT`, default 8080) and pin it: `atlas-ext build --image ghcr.io/ac
 For local development run `npx atlas-ext dev --atlas http://localhost:5173` and set in Atlas:
 `SECRET_EXTENSION_RUNTIME=dev` and `SECRET_EXTENSION_DEV_ENDPOINTS={"hello":"http://localhost:4100"}`.
 
+### Per-organisation containers
+
+By default Atlas runs one container per extension version, shared by every organisation; the
+invocation token tells each call which organisation it is for. A server part that keeps tenant
+data in memory (caches, connections, per-tenant secrets) declares
+
+```json
+"runtime": { "isolation": "per-organization" }
+```
+
+and gets a container of its own for every organisation that enables it. The runner forwards a
+call only when its token is for that organisation, and removes containers that have been idle
+for a while (the next call starts them again), so do not rely on memory surviving. The code is
+the same in both modes.
+
 ## Installing
 
 Atlas instance admins install packages from a registry (**Settings → Extensions → Store**) or

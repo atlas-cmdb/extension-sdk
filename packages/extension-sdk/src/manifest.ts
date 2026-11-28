@@ -194,6 +194,14 @@ export const extensionManifestSchema = z
 			.array(z.enum(['install', 'upgrade', 'uninstall']))
 			.max(3)
 			.default([]),
+		/**
+		 * `per-organization`: Atlas runs one container per organisation instead of one shared by
+		 * all, for server parts that keep tenant data in memory.
+		 */
+		runtime: z
+			.object({ isolation: z.enum(['shared', 'per-organization']).default('shared') })
+			.strict()
+			.default({ isolation: 'shared' }),
 		contributes: contributes.default({})
 	})
 	.strict();
@@ -250,6 +258,8 @@ export function checkManifest(
 		errors.push('image: required when the package declares functions');
 	if (manifest.lifecycle.length > 0 && !manifest.image)
 		errors.push('image: required when the package declares lifecycle hooks');
+	if (manifest.runtime.isolation === 'per-organization' && !manifest.image)
+		errors.push('image: required with runtime.isolation per-organization');
 	if (new Set(manifest.lifecycle).size !== manifest.lifecycle.length)
 		errors.push('lifecycle: duplicate hook');
 	const settingNames = manifest.settings.map((s) => s.name);

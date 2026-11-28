@@ -30,7 +30,8 @@ const manifest = {
 	image: `ghcr.io/atlas-cmdb/ip-address@sha256:${'a'.repeat(64)}`,
 	scopes: ['asset:read'],
 	functions: [{ name: 'subnets' }],
-	lifecycle: ['install']
+	lifecycle: ['install'],
+	runtime: { isolation: 'per-organization' }
 };
 
 async function signedPackage(key: ReturnType<typeof generatePublisherKey>, publisher = 'datalab') {
@@ -62,7 +63,7 @@ describe('registry index', () => {
 			publishedAt: '2026-11-30T00:00:00Z'
 		});
 		expect(id).toBe('ip-address');
-		expect(entry).toMatchObject({ version: '1.2.0', size: archive.length, scopes: ['asset:read'], lifecycle: ['install'] });
+		expect(entry).toMatchObject({ version: '1.2.0', size: archive.length, scopes: ['asset:read'], lifecycle: ['install'], isolation: 'per-organization' });
 		await expect(versionEntry(archive, { url: 'https://x/y', publisherKeys: [generatePublisherKey().publicKey] })).rejects.toThrow(
 			/signature/
 		);
