@@ -94,9 +94,26 @@ createExtension({
 
 Each call gets `ctx.organization`, `ctx.user` (the person using the UI), `ctx.settings`,
 `ctx.api` (Atlas API with a token scoped to this organisation, the approved scopes and the
-user's role), `ctx.api.records(collection)` (your own record store) and `ctx.fetch` (HTTP(S)
-to hosts granted with `net:host:` scopes). The UI calls it with `atlas.api.call('summary')`;
-a page's `load` function feeds the element's `data`.
+user's role), `ctx.api.records(collection)` (your own record store), `ctx.api.members()`
+(with `member:read`), `ctx.atlasUrl` (for links into Atlas) and `ctx.fetch` (HTTP(S) to hosts
+granted with `net:host:` scopes). The UI calls it with `atlas.api.call('summary')`; a page's
+`load` function feeds the element's `data`.
+
+Settings are `string`, `secret`, `number`, `boolean`, `select`, `category`, `list` (a
+`string[]`), `url` and `credential` (the name of one of the organisation's agent credentials).
+To reach an address the customer enters, such as their own Zammad, declare a `url` setting and
+the scope `net:setting:<name>`: the host and port of that setting's value are allowed through
+the egress gateway for that organisation. An `authorization` header you pass to `ctx.fetch`
+goes to the target; the invocation token never does.
+
+A function can answer with a file instead of JSON; Atlas serves it at
+`/dashboard/<org>/api/x/<id>/file/<fn>` (`atlas.api.fileUrl(fn, input)` in the UI), inline for
+images, PDFs and plain text, as a download otherwise (25 MB at most):
+
+```ts
+attachment: async ({ id }, ctx) =>
+	ctx.file({ contentType: 'application/pdf', filename: 'invoice.pdf', body: await download(id) })
+```
 
 To reach devices inside a customer network, use the organisation's
 [Atlas agents](https://github.com/atlas-cmdb/agent) instead of `ctx.fetch`: request
@@ -152,6 +169,84 @@ listens on `PORT`, default 8080) and pin it: `atlas-ext build --image ghcr.io/ac
 For local development run `npx atlas-ext dev --atlas http://localhost:5173` and set in Atlas:
 `SECRET_EXTENSION_RUNTIME=dev` and `SECRET_EXTENSION_DEV_ENDPOINTS={"hello":"http://localhost:4100"}`.
 
+### Background jobs
+
+Declare jobs in the manifest and implement them under `jobs`. Atlas runs each on its schedule
+(cron, `@hourly`, `@daily` or `@every 30m`; the organisation can change or clear it on the
+extension's Configure page) and on "Run now", one run at a time per organisation, without a
+user. `ctx.log` lines are kept with the run (500 at most) and shown with it:
+
+```json
+"jobs": [{ "name": "scan", "title": "Scan subnets", "schedule": "@every 1h", "timeoutSeconds": 900 }]
+```
+
+```ts
+createExtension({
+	jobs: {
+		async scan(ctx) {
+			for (const subnet of ctx.settings.subnets as string[]) {
+				const { results } = await ctx.api.agents.run('net.ping', { targets: [subnet] });
+				ctx.log(`${subnet}: ${results.length} addresses`);
+			}
+		}
+	}
+}).listen();
+```
+
+Throwing fails the run with your message. `timeoutSeconds` is 10–3600 (default 600).
+
+### Data for Atlas pages
+
+Core pages can ask an extension for data, without a user (with the organisation's approved
+scopes), so viewers see it too:
+
+- `contributes.metrics: { "function": "readings" }`: live readings on an asset page and in
+  DCIM. The function gets `{ asset: { id } }` and returns
+  `[{ item_id, name, value, unit?, status? }]` (`status`: ok, warning, critical, unknown).
+  Atlas polls every 5 seconds and caches answers for 5 seconds.
+- `contributes.calendarSources: [{ "id": "tickets", "label": "Tickets", "function": "events" }]`:
+  events in the Calendar. The function gets `{ from, to }` (ISO dates) and returns
+  `[{ id, title, start, end?, url?, kind?, details? }]`.
+
+Only functions named there can run without a user.
+
+### MCP tools
+
+`contributes.mcpTools: [{ "name": "list_tickets", "description": "…", "function": "tickets",
+"input": { "type": "object", "properties": { … } } }]` offers tools to the organisation's MCP
+clients as `<id>_<name>` (dashes become underscores). They run on behalf of the MCP user, like
+UI calls; `input` is the JSON Schema of the arguments (8 KB at most).
+
+### Inbound endpoints
+
+External systems can call an extension through Atlas (its container stays unreachable from
+outside). Declare endpoints:
+
+```json
+"inbound": [{ "name": "webhooks", "function": "webhook", "methods": ["POST"] }]
+```
+
+Atlas serves them at `/api/v1/x/<id>/<organization>/<name>/<path…>`. Callers send an inbound
+token the organisation creates on the extension's Configure page (`Authorization: Bearer
+atlasi_…`). The function runs without a user and gets the method, the rest of the path, the
+query, allow-listed headers and the raw body (1 MB at most); it answers
+`{ status, headers?, body }` (no redirects or cookies):
+
+```ts
+import { createExtension, inboundJson, verifyHmacSignature, type InboundRequest } from '@atlas-cmdb/extension-sdk/server';
+
+createExtension({
+	functions: {
+		webhook(request: InboundRequest, ctx) {
+			const secret = String(ctx.settings['webhook-secret'] ?? '');
+			if (!verifyHmacSignature(request.body, secret, request.headers['x-hub-signature-256'], 'sha256='))
+				return inboundJson(401, { error: 'bad signature' });
+			return inboundJson(204, null);
+		}
+	}
+}).listen();
+```
+
 ### Per-organisation containers
 
 By default Atlas runs one container per extension version, shared by every organisation; the
@@ -204,13 +299,17 @@ id, version, scopes and image match.
 ## Rules Atlas enforces
 
 - Element tags start with `<id>-`.
-- `image` is pinned by `@sha256:` digest; it is required when the package declares `functions`
-  or `lifecycle` hooks.
-- `scopes` are limited to read scopes plus `asset:write`, `relation:write`, `note:write`,
-  `net:host:<host>:<port>` for hosts the server part may reach through the egress proxy, and
+- `image` is pinned by `@sha256:` digest; it is required when the package declares `functions`,
+  `jobs` or `lifecycle` hooks.
+- Functions named in `contributes`, `jobs` and `inbound` are declared in `functions`.
+- `scopes` are limited to read scopes (including `member:read`) plus `asset:write`,
+  `relation:write`, `note:write`, `net:host:<host>:<port>` for hosts the server part may reach
+  through the egress proxy, `net:setting:<name>` for the address in a `url` setting, and
   `agent:<action>` (`net.ping`, `net.tcp_probe`, `net.arp_table`, `dns.lookup`, `snmp.get`,
   `snmp.walk`, `http.request`, `redfish.get`) plus `agent:credentials` for Atlas agent jobs.
   Agent jobs are never available on behalf of a viewer.
+- Packages using jobs, providers, MCP tools, inbound endpoints or the new setting types declare
+  `"atlasApi": "^1.1"`.
 - Archive entries live under `ui/` or `assets/`; no links, at most 500 files, 5 MB per file, 20 MB in total.
 
 ## Development

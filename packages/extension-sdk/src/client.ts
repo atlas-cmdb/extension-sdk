@@ -47,6 +47,20 @@ export type AgentJobInput = {
 	credential?: string;
 	/** how long the agent may work on it (10–3600 s, default 300) */
 	timeoutSeconds?: number;
+	/**
+	 * Polled readings nobody needs in the job history: Atlas deletes the job once its results
+	 * are read (or 10 minutes after it finished).
+	 */
+	ephemeral?: boolean;
+};
+
+export type Member = {
+	id: string;
+	given_name: string | null;
+	family_name: string | null;
+	email: string;
+	picture: string | null;
+	role: string;
 };
 
 const FINISHED: AgentJobStatus[] = ['succeeded', 'failed', 'cancelled', 'expired'];
@@ -119,7 +133,8 @@ export class AtlasClient {
 				tags: input.tags,
 				credential: input.credential,
 				timeout_seconds: input.timeoutSeconds,
-				wait_seconds: input.waitSeconds
+				wait_seconds: input.waitSeconds,
+				...(input.ephemeral ? { ephemeral: true } : {})
 			});
 		const job = (id: string) => this.get<AgentJob>(`${base}/${encodeURIComponent(id)}`);
 		const results = async <T = unknown>(id: string): Promise<T[]> => {
@@ -166,6 +181,11 @@ export class AtlasClient {
 				return { job: current, results: await results<T>(current.id) };
 			}
 		};
+	}
+
+	/** Members of the organisation (scope `member:read`). */
+	async members(): Promise<Member[]> {
+		return (await this.get<{ data: Member[] }>('members')).data;
 	}
 
 	/** The extension's own record store (collections declared in `storage.collections`). */

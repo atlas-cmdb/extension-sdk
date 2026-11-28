@@ -13,14 +13,6 @@ export const ORGANIZATION_PERMISSIONS = [
 ] as const;
 
 /**
- * Manifest of an Atlas extension package (`atlas-extension.json` inside an `.atlasx`).
- * Kept identical to the schema Atlas validates uploads with; Atlas is the authority.
- */
-
-/** Extension API version this Atlas build implements; manifests declare a range (`atlasApi`). */
-export const ATLAS_EXTENSION_API = '1.0.0';
-
-/**
  * Core API scopes an external extension may request in v1. Calendar and file scopes are left
  * out until extension principals can own calendar events and files.
  */
@@ -33,7 +25,8 @@ export const EXTENSION_CORE_SCOPES = [
 	'relation:write',
 	'note:read',
 	'note:write',
-	'history:read'
+	'history:read',
+	'member:read'
 ] as const;
 
 /** `net:host:<host>:<port>`: a host the extension's container may reach through the egress proxy. */
@@ -41,8 +34,25 @@ export const NET_HOST_SCOPE =
 	/^net:host:([a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*):(\d{1,5})$/;
 
 /**
- * Agent actions an extension may run as `agent:<action>` through the Atlas agent (catalog v1),
- * and `agent:credentials` to use the organisation's agent credentials in those jobs.
+ * `net:setting:<name>`: the host and port of the organisation's value of url setting `<name>`
+ * (a customer's own Zammad, say) may be reached through the egress proxy.
+ */
+export const NET_SETTING_SCOPE = /^net:setting:([a-z][a-z0-9-]{0,63})$/;
+
+/** The setting name of a `net:setting:` scope, or null. */
+export function netSettingOf(value: string): string | null {
+	return NET_SETTING_SCOPE.exec(value)?.[1] ?? null;
+}
+
+export function isNetHostScope(value: string): boolean {
+	const match = NET_HOST_SCOPE.exec(value);
+	return !!match && Number(match[5]) > 0 && Number(match[5]) <= 65535;
+}
+
+/**
+ * Agent actions an extension may request as `agent:<action>` (the Atlas agent's catalog v1,
+ * src/lib/server/agents/catalog.ts; a test keeps both lists equal). `agent:credentials` also
+ * lets its jobs use the organisation's agent credentials (SNMP communities, BMC logins).
  */
 export const AGENT_ACTION_NAMES = [
 	'net.ping',
@@ -56,6 +66,8 @@ export const AGENT_ACTION_NAMES = [
 ] as const;
 export type AgentActionName = (typeof AGENT_ACTION_NAMES)[number];
 export const AGENT_CREDENTIALS_SCOPE = 'agent:credentials';
+/** Carried by invocation tokens of extensions with any agent scope; guards the job routes. */
+export const AGENT_JOBS_SCOPE = 'agent:jobs';
 
 export function isAgentScope(value: string): boolean {
 	return (
@@ -64,6 +76,57 @@ export function isAgentScope(value: string): boolean {
 			(AGENT_ACTION_NAMES as readonly string[]).includes(value.slice('agent:'.length)))
 	);
 }
+
+const AGENT_LABELS: Record<(typeof AGENT_ACTION_NAMES)[number], string> = {
+	'net.ping': 'ping addresses',
+	'net.tcp_probe': 'test TCP ports',
+	'net.arp_table': "read the agent host's ARP table",
+	'dns.lookup': 'look up DNS names',
+	'snmp.get': 'read SNMP values',
+	'snmp.walk': 'walk SNMP tables',
+	'http.request': 'make HTTP requests',
+	'redfish.get': 'read Redfish (BMC) resources'
+};
+
+const SCOPE_LABELS: Record<(typeof EXTENSION_CORE_SCOPES)[number], string> = {
+	'organization:read': 'Read the organisation profile',
+	'category:read': 'Read categories and their fields',
+	'asset:read': 'Read assets',
+	'asset:write': 'Create and change assets',
+	'relation:read': 'Read asset relations',
+	'relation:write': 'Create and remove asset relations',
+	'note:read': 'Read notes',
+	'note:write': 'Create and change notes',
+	'history:read': 'Read asset history',
+	'member:read': 'Read the names and e-mail addresses of organisation members'
+};
+
+/** Human-readable description of a scope, for consent screens. */
+export function describeScope(scope: string): string {
+	if (isNetHostScope(scope)) return `Connect to ${scope.slice('net:host:'.length)}`;
+	const setting = netSettingOf(scope);
+	if (setting) return `Connect to the address you enter in the "${setting}" setting`;
+	if (scope === AGENT_CREDENTIALS_SCOPE)
+		return 'Use this organisation’s agent credentials (SNMP, BMC logins) in agent jobs';
+	if (isAgentScope(scope))
+		return `Let Atlas agents ${AGENT_LABELS[scope.slice('agent:'.length) as keyof typeof AGENT_LABELS]} in your network, within their policy`;
+	return SCOPE_LABELS[scope as keyof typeof SCOPE_LABELS] ?? scope;
+}
+
+/** Scopes of a manifest that are core API scopes (the rest are `net:host:` and agent grants). */
+export const coreScopesOf = (scopes: readonly string[]) =>
+	scopes.filter((scope) => !scope.startsWith('net:') && !scope.startsWith('agent:'));
+export const agentScopesOf = (scopes: readonly string[]) => scopes.filter(isAgentScope);
+export const netHostsOf = (scopes: readonly string[]) =>
+	scopes.filter(isNetHostScope).map((scope) => scope.slice('net:host:'.length));
+
+/**
+ * Manifest of an Atlas extension package (`atlas-extension.json` inside an `.atlasx`).
+ * Kept identical to the schema Atlas validates uploads with; Atlas is the authority.
+ */
+
+/** Extension API version this Atlas build implements; manifests declare a range (`atlasApi`). */
+export const ATLAS_EXTENSION_API = '1.1.0';
 
 const id = z
 	.string()
@@ -89,19 +152,30 @@ const scope = z
 		(value) =>
 			(EXTENSION_CORE_SCOPES as readonly string[]).includes(value) ||
 			isNetHostScope(value) ||
+			netSettingOf(value) !== null ||
 			isAgentScope(value),
 		{ message: 'unknown or not allowed scope' }
 	);
 
-export function isNetHostScope(value: string): boolean {
-	const match = NET_HOST_SCOPE.exec(value);
-	return !!match && Number(match[5]) > 0 && Number(match[5]) <= 65535;
-}
-
 const setting = z.object({
 	name: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
 	label: name,
-	type: z.enum(['text', 'secret', 'number', 'boolean', 'select', 'category']),
+	/**
+	 * `list`: several values (delivered as `string[]`); `url`: an http(s) address (with
+	 * `net:setting:<name>` the container may connect to it); `credential`: the name of one of the
+	 * organisation's agent credentials (only the name is delivered).
+	 */
+	type: z.enum([
+		'text',
+		'secret',
+		'number',
+		'boolean',
+		'select',
+		'category',
+		'list',
+		'url',
+		'credential'
+	]),
 	description: z.string().max(400).optional(),
 	required: z.boolean().optional(),
 	options: z
@@ -154,9 +228,34 @@ const contributes = z
 			)
 			.max(10)
 			.optional(),
-		settingsPanel: z.object({ element }).optional()
+		settingsPanel: z.object({ element }).optional(),
+		/** live readings for an asset (asset page, DCIM); called by core without a user */
+		metrics: z.object({ function: fnName }).optional(),
+		/** events for the organisation calendar; called by core without a user */
+		calendarSources: z
+			.array(z.object({ id, label: name, function: fnName }))
+			.max(5)
+			.optional(),
+		/** tools offered to MCP clients, called on behalf of the MCP user */
+		mcpTools: z
+			.array(
+				z.object({
+					name: z.string().regex(/^[a-z][a-z0-9_]{0,47}$/),
+					description: z.string().min(1).max(500),
+					function: fnName,
+					/** JSON Schema of the tool input (object), at most 8 KB */
+					input: z
+						.record(z.string(), z.unknown())
+						.refine((schema) => JSON.stringify(schema).length <= 8192, 'input schema over 8 KB')
+						.optional()
+				})
+			)
+			.max(20)
+			.optional()
 	})
 	.strict();
+
+const jobName = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/);
 
 export const extensionManifestSchema = z
 	.object({
@@ -195,13 +294,45 @@ export const extensionManifestSchema = z
 			.max(3)
 			.default([]),
 		/**
-		 * `per-organization`: Atlas runs one container per organisation instead of one shared by
-		 * all, for server parts that keep tenant data in memory.
+		 * `per-organization`: one container per organisation instead of one shared by all, for
+		 * server parts that keep tenant data in memory (docs/extension-framework.md, "Containers").
 		 */
 		runtime: z
 			.object({ isolation: z.enum(['shared', 'per-organization']).default('shared') })
-			.strict()
 			.default({ isolation: 'shared' }),
+		/**
+		 * Background jobs run by core on a schedule (or "Run now"), without a user. `schedule` is
+		 * the default (cron, `@hourly`/`@daily`/…, `@every 15m`); organisations may change it.
+		 */
+		jobs: z
+			.array(
+				z.object({
+					name: jobName,
+					title: name,
+					schedule: z.string().max(100).optional(),
+					timeoutSeconds: z.number().int().min(10).max(3600).default(600)
+				})
+			)
+			.max(10)
+			.default([]),
+		/**
+		 * Endpoints external systems call through Atlas, at
+		 * `/api/v1/x/<id>/<organization>/<name>/…`, with an inbound token of that organisation.
+		 * The function runs without a user and answers `{ status, headers, body }`.
+		 */
+		inbound: z
+			.array(
+				z.object({
+					name: jobName,
+					function: fnName,
+					methods: z
+						.array(z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']))
+						.min(1)
+						.max(5)
+				})
+			)
+			.max(10)
+			.default([]),
 		contributes: contributes.default({})
 	})
 	.strict();
@@ -268,6 +399,42 @@ export function checkManifest(
 		if (s.type === 'select' && !s.options?.length)
 			errors.push(`settings: "${s.name}" is a select without options`);
 
+	const declared = (fn: string, where: string) => {
+		if (!functions.has(fn)) errors.push(`${where}: "${fn}" is not a declared function`);
+	};
+	if (c.metrics) declared(c.metrics.function, 'contributes.metrics');
+	for (const source of c.calendarSources ?? [])
+		declared(source.function, 'contributes.calendarSources');
+	for (const tool of c.mcpTools ?? []) declared(tool.function, 'contributes.mcpTools');
+	for (const endpoint of manifest.inbound) declared(endpoint.function, 'inbound');
+	const unique = (values: string[], where: string) => {
+		if (new Set(values).size !== values.length) errors.push(`${where}: duplicate name`);
+	};
+	unique(
+		manifest.jobs.map((job) => job.name),
+		'jobs'
+	);
+	unique(
+		manifest.inbound.map((endpoint) => endpoint.name),
+		'inbound'
+	);
+	unique(
+		(c.mcpTools ?? []).map((tool) => tool.name),
+		'contributes.mcpTools'
+	);
+	unique(
+		(c.calendarSources ?? []).map((source) => source.id),
+		'contributes.calendarSources'
+	);
+	if (manifest.jobs.length > 0 && !manifest.image)
+		errors.push('image: required when the package declares jobs');
+	for (const scope of manifest.scopes) {
+		const setting = netSettingOf(scope);
+		if (setting === null) continue;
+		if (manifest.settings.find((s) => s.name === setting)?.type !== 'url')
+			errors.push(`scopes: "${scope}" must name a url setting`);
+	}
+
 	if (options.satisfiesApi && !options.satisfiesApi(manifest.atlasApi))
 		errors.push(
 			`atlasApi: "${manifest.atlasApi}" does not match this Atlas (${ATLAS_EXTENSION_API})`
@@ -275,9 +442,3 @@ export function checkManifest(
 
 	return errors.length ? { ok: false, errors } : { ok: true, manifest };
 }
-
-/** Scopes of a manifest that are core API scopes (the rest are `net:host:` and agent grants). */
-export const coreScopesOf = (scopes: readonly string[]) =>
-	scopes.filter((scope) => !scope.startsWith('net:') && !scope.startsWith('agent:'));
-export const netHostsOf = (scopes: readonly string[]) =>
-	scopes.filter(isNetHostScope).map((scope) => scope.slice('net:host:'.length));

@@ -1,4 +1,12 @@
-import { createHash, createPublicKey, verify, type JsonWebKey, type KeyObject } from 'node:crypto';
+import {
+	createHash,
+	createHmac,
+	createPublicKey,
+	timingSafeEqual,
+	verify,
+	type JsonWebKey,
+	type KeyObject
+} from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { AtlasClient } from './client.js';
@@ -9,7 +17,8 @@ export {
 	type AgentJob,
 	type AgentJobInput,
 	type AgentJobStatus,
-	type ExtensionRecord
+	type ExtensionRecord,
+	type Member
 } from './client.js';
 
 /**
@@ -19,6 +28,7 @@ export {
  *   GET  /manifest         the packaged atlas-extension.json
  *   POST /invoke/:fn       run a declared function (UI calls, page `load`)
  *   POST /hooks/:event     lifecycle: install, upgrade, uninstall (per organisation)
+ *   POST /jobs/:name       a background job (manifest `jobs`), on its schedule or "Run now"
  *
  * Every request from Atlas is signed with Atlas' extension key; unsigned, stale or tampered
  * requests are rejected. Each invocation brings a short-lived token for the Atlas API, scoped
@@ -37,18 +47,68 @@ export {
  * ```
  */
 
+export type SettingValue = string | number | boolean | string[] | null;
+
+/** What a function returns to answer with a file instead of JSON (see `ctx.file`). */
+export type FileAnswer = {
+	readonly [FILE]: true;
+	contentType: string;
+	filename: string;
+	body: Uint8Array | string;
+};
+const FILE = Symbol('atlas-file');
+
 export type FunctionContext = {
 	organization: { id: string };
-	/** the user the call is on behalf of (absent for instance admins who are not members) */
+	/**
+	 * the user the call is on behalf of; absent for instance admins who are not members and for
+	 * calls without a user (providers, inbound endpoints, jobs, lifecycle hooks)
+	 */
 	user?: { id: string; permissions: string[] };
 	/** the organisation's settings for this extension (`manifest.settings`), secrets included */
-	settings: Record<string, string | number | boolean | null>;
+	settings: Record<string, SettingValue>;
 	/** Atlas API, authenticated with this invocation's token */
 	api: AtlasClient;
-	/** HTTP(S) to hosts granted with `net:host:` scopes (through Atlas' egress gateway) */
+	/**
+	 * HTTP(S) to hosts granted with `net:host:` or `net:setting:` scopes (through Atlas' egress
+	 * gateway). An `authorization` header is passed to the target; nothing else of Atlas is.
+	 */
 	fetch: (url: string, init?: RequestInit) => Promise<Response>;
+	/** public URL of this Atlas, for links into its UI (e.g. `${atlasUrl}/dashboard/<org>/…`) */
+	atlasUrl: string;
+	/** answer with a file (served by Atlas as a download, or inline for images and PDFs) */
+	file: (file: { contentType: string; filename: string; body: Uint8Array | string }) => FileAnswer;
 	/** aborted when Atlas stops waiting */
 	signal: AbortSignal;
+};
+
+/** Context of a background job: no user, and `log` lines kept with the run in Atlas. */
+export type JobContext = Omit<FunctionContext, 'user' | 'file'> & {
+	/** add a line to the run's log (shown on the extension's Configure page) */
+	log: (message: string) => void;
+	run: { id: string; trigger: 'manual' | 'schedule' };
+};
+
+export type ExtensionJob = (ctx: JobContext) => unknown | Promise<unknown>;
+
+/** What an inbound endpoint function receives (manifest `inbound`). */
+export type InboundRequest = {
+	endpoint: string;
+	method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+	/** the path after `/api/v1/x/<id>/<organization>/<endpoint>/` (may be empty) */
+	path: string;
+	query: Record<string, string | string[]>;
+	/** allow-listed request headers, lower case (never Authorization or cookies) */
+	headers: Record<string, string>;
+	/** the raw body (verify webhook signatures over this), or null */
+	body: string | null;
+};
+
+/** What an inbound endpoint function answers; a body that is not a string is sent as JSON. */
+export type InboundResponse = {
+	status?: number;
+	headers?: Record<string, string>;
+	body?: unknown;
 };
 
 export type ExtensionFunction = (input: any, ctx: FunctionContext) => unknown | Promise<unknown>;
@@ -69,8 +129,10 @@ export type LifecycleHooks = {
 };
 
 export type ExtensionDefinition = {
-	functions: Record<string, ExtensionFunction>;
+	functions?: Record<string, ExtensionFunction>;
 	lifecycle?: LifecycleHooks;
+	/** background jobs, by the names in the manifest's `jobs` */
+	jobs?: Record<string, ExtensionJob>;
 	/** path of the manifest served at /manifest (default: ./atlas-extension.json) */
 	manifestPath?: string;
 };
@@ -90,17 +152,51 @@ const MAX_SKEW_SECONDS = 60;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const FUNCTION_TIMEOUT_MS = 14_000;
 const HOOK_TIMEOUT_MS = 58_000;
+// Atlas stops a job at its manifest timeout (≤ 1 h) and closes the request, which aborts it
+const JOB_TIMEOUT_MS = 61 * 60_000;
+const MAX_LOG_LINES = 500;
 const LIFECYCLE_EVENTS = ['install', 'upgrade', 'uninstall'] as const;
 
 type Payload = {
 	token: string;
 	apiUrl: string;
 	egressUrl?: string;
+	atlasUrl?: string;
 	organization: { id: string };
 	user?: { id: string; permissions: string[] };
-	settings: Record<string, string | number | boolean | null>;
+	settings: Record<string, SettingValue>;
 	input: unknown;
 };
+
+/** Header the egress gateway turns back into `Authorization` towards the target. */
+export const UPSTREAM_AUTHORIZATION_HEADER = 'x-atlas-upstream-authorization';
+export const RESULT_HEADER = 'x-atlas-result';
+export const FILENAME_HEADER = 'x-atlas-filename';
+
+/**
+ * Check a webhook's HMAC-SHA256 signature over the raw body, e.g.
+ * `verifyHmacSignature(request.body, secret, request.headers['x-zammad-signature'], 'sha256=')`.
+ * Compares in constant time; false for a missing or malformed signature.
+ */
+export function verifyHmacSignature(
+	body: string | null,
+	secret: string,
+	signature: string | undefined,
+	prefix = ''
+): boolean {
+	if (!secret || !signature || !signature.startsWith(prefix)) return false;
+	const given = signature.slice(prefix.length).trim().toLowerCase();
+	if (!/^[0-9a-f]{64}$/.test(given)) return false;
+	const expected = createHmac('sha256', secret)
+		.update(body ?? '')
+		.digest();
+	return timingSafeEqual(expected, Buffer.from(given, 'hex'));
+}
+
+/** An inbound answer: `inboundJson(200, { ok: true })`. */
+export function inboundJson(status: number, body: unknown, headers?: Record<string, string>): InboundResponse {
+	return { status, body, ...(headers ? { headers } : {}) };
+}
 
 /** Verify `t=<unix>,sig=<base64>` over `<t>.<METHOD>.<path>.<sha256(body)>`. */
 export function verifyRequestSignature(
@@ -156,6 +252,9 @@ function egressFetch(payload: Payload, signal: AbortSignal) {
 	return async (url: string, init: RequestInit = {}) => {
 		if (!payload.egressUrl) return fetch(url, { ...init, signal }); // dev runtime: direct
 		const headers = new Headers(init.headers);
+		const upstream = headers.get('authorization');
+		headers.delete(UPSTREAM_AUTHORIZATION_HEADER);
+		if (upstream) headers.set(UPSTREAM_AUTHORIZATION_HEADER, upstream);
 		headers.set('authorization', `Bearer ${payload.token}`);
 		headers.set('x-atlas-target', url);
 		headers.set('x-atlas-method', (init.method ?? 'GET').toUpperCase());
@@ -172,6 +271,20 @@ async function readBody(request: IncomingMessage): Promise<string> {
 		chunks.push(chunk as Buffer);
 	}
 	return Buffer.concat(chunks).toString('utf8');
+}
+
+const isFile = (value: unknown): value is FileAnswer =>
+	!!value && typeof value === 'object' && (value as FileAnswer)[FILE] === true;
+
+function sendFile(response: ServerResponse, file: FileAnswer) {
+	const bytes = typeof file.body === 'string' ? Buffer.from(file.body) : Buffer.from(file.body);
+	response.writeHead(200, {
+		'content-type': file.contentType || 'application/octet-stream',
+		'content-length': bytes.length,
+		[RESULT_HEADER]: 'file',
+		[FILENAME_HEADER]: encodeURIComponent(file.filename || 'download')
+	});
+	response.end(bytes);
 }
 
 function send(response: ServerResponse, status: number, body: unknown) {
@@ -195,7 +308,9 @@ export function createExtension(definition: ExtensionDefinition) {
 		}
 		const invoke = /^\/invoke\/([^/]+)$/.exec(url.pathname);
 		const hook = /^\/hooks\/([^/]+)$/.exec(url.pathname);
-		if (request.method !== 'POST' || (!invoke && !hook)) return send(response, 404, { error: 'not found' });
+		const job = /^\/jobs\/([^/]+)$/.exec(url.pathname);
+		if (request.method !== 'POST' || (!invoke && !hook && !job))
+			return send(response, 404, { error: 'not found' });
 
 		const body = await readBody(request);
 		const signature = request.headers[SIGNATURE_HEADER];
@@ -205,8 +320,14 @@ export function createExtension(definition: ExtensionDefinition) {
 
 		const payload = JSON.parse(body) as Payload;
 		const controller = new AbortController();
-		const timer = setTimeout(() => controller.abort(), hook ? HOOK_TIMEOUT_MS : FUNCTION_TIMEOUT_MS);
-		request.on('close', () => controller.abort());
+		const timer = setTimeout(
+			() => controller.abort(),
+			job ? JOB_TIMEOUT_MS : hook ? HOOK_TIMEOUT_MS : FUNCTION_TIMEOUT_MS
+		);
+		// the request is done once its body is read; a closed response means Atlas gave up
+		response.on('close', () => {
+			if (!response.writableFinished) controller.abort();
+		});
 		const ctx: FunctionContext = {
 			organization: payload.organization,
 			user: payload.user,
@@ -218,9 +339,34 @@ export function createExtension(definition: ExtensionDefinition) {
 				signal: controller.signal
 			}),
 			fetch: egressFetch(payload, controller.signal),
+			atlasUrl: (payload.atlasUrl ?? '').replace(/\/$/, ''),
+			file: (file) => ({ [FILE]: true, ...file }),
 			signal: controller.signal
 		};
 		try {
+			if (job) {
+				const name = decodeURIComponent(job[1]!);
+				const run = Object.hasOwn(definition.jobs ?? {}, name) ? definition.jobs![name] : undefined;
+				if (!run) return send(response, 404, { error: `unknown job ${name}` });
+				const log: string[] = [];
+				const input = (payload.input ?? {}) as { runId?: string; trigger?: 'manual' | 'schedule' };
+				const { user: _user, file: _file, ...base } = ctx;
+				const jobCtx: JobContext = {
+					...base,
+					run: { id: input.runId ?? '', trigger: input.trigger ?? 'manual' },
+					log: (message) => {
+						if (log.length < MAX_LOG_LINES) log.push(String(message).slice(0, 1000));
+					}
+				};
+				try {
+					const result = await run(jobCtx);
+					return send(response, 200, { result: result ?? null, log });
+				} catch (error) {
+					if (!(error instanceof ExtensionError)) console.error(error);
+					const message = error instanceof Error ? error.message : String(error);
+					return send(response, error instanceof ExtensionError ? error.status : 500, { error: message, log });
+				}
+			}
 			if (hook) {
 				const event = decodeURIComponent(hook[1]!) as (typeof LIFECYCLE_EVENTS)[number];
 				if (!LIFECYCLE_EVENTS.includes(event)) return send(response, 404, { error: `unknown hook ${event}` });
@@ -233,9 +379,11 @@ export function createExtension(definition: ExtensionDefinition) {
 				return send(response, 200, { result: null });
 			}
 			const name = decodeURIComponent(invoke![1]!);
-			const fn = Object.hasOwn(definition.functions, name) ? definition.functions[name] : undefined;
+			const functions = definition.functions ?? {};
+			const fn = Object.hasOwn(functions, name) ? functions[name] : undefined;
 			if (!fn) return send(response, 404, { error: `unknown function ${name}` });
 			const result = await fn(payload.input, ctx);
+			if (isFile(result)) return sendFile(response, result);
 			return send(response, 200, { result: result ?? null });
 		} finally {
 			clearTimeout(timer);
