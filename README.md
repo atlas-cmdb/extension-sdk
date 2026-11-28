@@ -4,7 +4,7 @@ Build, sign and run extensions for [Atlas CMDB](https://atlas-cmdb.com).
 
 | Package | What it is |
 | --- | --- |
-| [`@atlas-cmdb/extension-sdk`](packages/extension-sdk) | manifest schema, the `atlas-ext` CLI (build, sign, verify) and, soon, the server runtime |
+| [`@atlas-cmdb/extension-sdk`](packages/extension-sdk) | manifest schema, the `atlas-ext` CLI (build, sign, verify, dev) and the server runtime (`/server`) |
 | [`@atlas-cmdb/ui`](packages/ui) | the Atlas theme for extension UIs and the types of the `atlas` context |
 
 Official extensions live in [atlas-cmdb/extensions](https://github.com/atlas-cmdb/extensions).
@@ -70,6 +70,41 @@ npx atlas-ext validate
 npx atlas-ext build --key ~/.atlas-keys/acme.key          # → dist/hello-1.0.0.atlasx
 npx atlas-ext verify dist/hello-1.0.0.atlasx --pub ~/.atlas-keys/acme.pub
 ```
+
+## Server part
+
+Declare `functions` (and `scopes`, `settings`, `storage.collections`) in the manifest and
+implement them with `createExtension`:
+
+```ts
+// server/index.ts
+import { createExtension } from '@atlas-cmdb/extension-sdk/server';
+
+createExtension({
+	functions: {
+		async summary(_input, ctx) {
+			const category = ctx.settings['subnet-category'];
+			const assets = await ctx.api.get<{ data: unknown[] }>('assets', { category: String(category) });
+			await ctx.api.records('runs').put('last', { at: new Date().toISOString() });
+			return { count: assets.data.length };
+		}
+	}
+}).listen();
+```
+
+Each call gets `ctx.organization`, `ctx.user` (the person using the UI), `ctx.settings`,
+`ctx.api` (Atlas API with a token scoped to this organisation, the approved scopes and the
+user's role), `ctx.api.records(collection)` (your own record store) and `ctx.fetch` (HTTP(S)
+to hosts granted with `net:host:` scopes). The UI calls it with `atlas.api.call('summary')`;
+a page's `load` function feeds the element's `data`.
+
+Ship the server as an OCI image (any base, runs as non-root with a read-only filesystem,
+listens on `PORT`, default 8080) and pin it: `atlas-ext build --image ghcr.io/acme/hello@sha256:…`.
+
+For local development run `npx atlas-ext dev --atlas http://localhost:5173` and set in Atlas:
+`SECRET_EXTENSION_RUNTIME=dev` and `SECRET_EXTENSION_DEV_ENDPOINTS={"hello":"http://localhost:4100"}`.
+
+## Installing
 
 An Atlas instance admin uploads the `.atlasx` under **Settings → Extensions**. Atlas only
 accepts packages signed by a publisher key it pins (`SECRET_EXTENSION_TRUSTED_PUBLISHERS`).

@@ -25,6 +25,8 @@ Usage:
   atlas-ext sign <package.atlasx> --key <file>   (re)sign a package
   atlas-ext verify <package.atlasx> --pub <base64|file>
   atlas-ext validate                             check atlas-extension.json
+  atlas-ext dev [--port 4100] [--atlas http://localhost:5173] [--entry server/index.ts]
+                                                 run the server part locally against a dev Atlas
 `;
 
 function readKey(path: string | undefined) {
@@ -50,7 +52,10 @@ async function main(argv: string[]) {
 			out: { type: 'string' },
 			image: { type: 'string' },
 			key: { type: 'string' },
-			pub: { type: 'string' }
+			pub: { type: 'string' },
+			port: { type: 'string' },
+			atlas: { type: 'string' },
+			entry: { type: 'string' }
 		}
 	});
 
@@ -120,6 +125,16 @@ async function main(argv: string[]) {
 				console.error(checked.errors.join('\n'));
 				process.exitCode = 1;
 			}
+			return;
+		}
+		case 'dev': {
+			const { runDev } = await import('./dev.js');
+			await runDev({
+				root: process.cwd(),
+				port: Number(values.port ?? 4100),
+				entry: values.entry,
+				atlas: values.atlas ?? 'http://localhost:5173'
+			});
 			return;
 		}
 		default:
