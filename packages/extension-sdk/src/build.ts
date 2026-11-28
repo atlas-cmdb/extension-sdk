@@ -72,11 +72,12 @@ async function importFromProject<T>(root: string, name: string): Promise<T> {
 async function bundleUi(root: string, outDir: string) {
 	const entry = ['ui/index.ts', 'ui/index.js'].map((path) => join(root, path)).find(existsSync);
 	if (!entry) return false;
-	let vite: typeof import('vite');
-	let svelte: typeof import('@sveltejs/vite-plugin-svelte');
+	// optional peers: typed locally so the SDK builds without them installed
+	let vite: { build(config: Record<string, unknown>): Promise<unknown> };
+	let svelte: { svelte(options: Record<string, unknown>): unknown };
 	try {
-		vite = await importFromProject(root, 'vite');
-		svelte = await importFromProject(root, '@sveltejs/vite-plugin-svelte');
+		vite = await importFromProject<typeof vite>(root, 'vite');
+		svelte = await importFromProject<typeof svelte>(root, '@sveltejs/vite-plugin-svelte');
 	} catch {
 		throw new Error('Building the UI needs vite, svelte and @sveltejs/vite-plugin-svelte as dev dependencies');
 	}
