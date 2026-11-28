@@ -98,6 +98,25 @@ user's role), `ctx.api.records(collection)` (your own record store) and `ctx.fet
 to hosts granted with `net:host:` scopes). The UI calls it with `atlas.api.call('summary')`;
 a page's `load` function feeds the element's `data`.
 
+To reach devices inside a customer network, use the organisation's
+[Atlas agents](https://github.com/atlas-cmdb/agent) instead of `ctx.fetch`: request
+`agent:<action>` scopes and run jobs with `ctx.api.agents`. Each agent runs inside that network,
+under a policy the customer controls:
+
+```ts
+const { results } = await ctx.api.agents.run<{ ip: string; online: boolean }>(
+	'net.ping',
+	{ targets: ['10.20.0.0/24'], count: 2 },
+	{ tags: ['dc1'] }
+);
+```
+
+`create`, `job`, `results` and `cancel` are there for jobs you follow up yourself. If no online
+agent with those tags supports the action and allows its targets, Atlas refuses the job at
+once (`AtlasApiError`, status 409) and says why. To pass `credential` (the name of an
+organisation credential, or `local:<name>` for one in the agent's config), the extension also
+needs `agent:credentials`.
+
 Ship the server as an OCI image (any base, runs as non-root with a read-only filesystem,
 listens on `PORT`, default 8080) and pin it: `atlas-ext build --image ghcr.io/acme/hello@sha256:…`.
 
@@ -113,8 +132,11 @@ accepts packages signed by a publisher key it pins (`SECRET_EXTENSION_TRUSTED_PU
 
 - Element tags start with `<id>-`.
 - `image` is pinned by `@sha256:` digest; it is required when the package declares `functions`.
-- `scopes` are limited to read scopes plus `asset:write`, `relation:write`, `note:write`, and
-  `net:host:<host>:<port>` for hosts the server part may reach through the egress proxy.
+- `scopes` are limited to read scopes plus `asset:write`, `relation:write`, `note:write`,
+  `net:host:<host>:<port>` for hosts the server part may reach through the egress proxy, and
+  `agent:<action>` (`net.ping`, `net.tcp_probe`, `net.arp_table`, `dns.lookup`, `snmp.get`,
+  `snmp.walk`, `http.request`, `redfish.get`) plus `agent:credentials` for Atlas agent jobs.
+  Agent jobs are never available on behalf of a viewer.
 - Archive entries live under `ui/` or `assets/`; no links, at most 500 files, 5 MB per file, 20 MB in total.
 
 ## Development

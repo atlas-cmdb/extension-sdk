@@ -3,7 +3,14 @@ import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { AtlasClient } from './client.js';
 
-export { AtlasApiError, AtlasClient, type ExtensionRecord } from './client.js';
+export {
+	AtlasApiError,
+	AtlasClient,
+	type AgentJob,
+	type AgentJobInput,
+	type AgentJobStatus,
+	type ExtensionRecord
+} from './client.js';
 
 /**
  * Server part of an Atlas extension: the HTTP contract Atlas calls inside the container.

@@ -24,6 +24,38 @@ export type ExtensionRecord<T = Record<string, unknown>> = {
 	updated_at: string;
 };
 
+export type AgentJobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'expired';
+
+export type AgentJob = {
+	id: string;
+	action: string;
+	status: AgentJobStatus;
+	tags: string[];
+	agent: { id: string; name: string } | null;
+	summary: Record<string, unknown> | null;
+	error: string | null;
+	result_count: number;
+	created_at: string;
+	claimed_at: string | null;
+	finished_at: string | null;
+};
+
+export type AgentJobInput = {
+	/** only agents with all of these tags (e.g. a site) run the job */
+	tags?: string[];
+	/** a credential of the organisation (needs `agent:credentials`), or `local:<name>` */
+	credential?: string;
+	/** how long the agent may work on it (10–3600 s, default 300) */
+	timeoutSeconds?: number;
+};
+
+const FINISHED: AgentJobStatus[] = ['succeeded', 'failed', 'cancelled', 'expired'];
+const sleep = (ms: number, signal?: AbortSignal) =>
+	new Promise<void>((resolve, reject) => {
+		const timer = setTimeout(resolve, ms);
+		signal?.addEventListener('abort', () => (clearTimeout(timer), reject(signal.reason)), { once: true });
+	});
+
 export class AtlasClient {
 	readonly #base: string;
 	readonly #token: string;
@@ -71,6 +103,69 @@ export class AtlasClient {
 	}
 	delete<T = unknown>(path: string) {
 		return this.request<T>('DELETE', path);
+	}
+
+	/**
+	 * Jobs on the organisation's Atlas agents (manifest scopes `agent:<action>`). Each agent runs
+	 * them inside its own network under its own policy; Atlas refuses a job up front (409) when
+	 * no online agent with the tags supports the action and allows its targets.
+	 */
+	get agents() {
+		const base = 'agent/jobs';
+		const create = (action: string, params: unknown, input: AgentJobInput & { waitSeconds?: number } = {}) =>
+			this.post<AgentJob>(base, {
+				action,
+				params,
+				tags: input.tags,
+				credential: input.credential,
+				timeout_seconds: input.timeoutSeconds,
+				wait_seconds: input.waitSeconds
+			});
+		const job = (id: string) => this.get<AgentJob>(`${base}/${encodeURIComponent(id)}`);
+		const results = async <T = unknown>(id: string): Promise<T[]> => {
+			const all: T[] = [];
+			let cursor: string | null = '0';
+			while (cursor !== null) {
+				const page: { data: T[]; next_cursor: string | null } = await this.get(
+					`${base}/${encodeURIComponent(id)}/results`,
+					{ cursor }
+				);
+				all.push(...page.data);
+				cursor = page.next_cursor;
+			}
+			return all;
+		};
+		return {
+			/** Queue a job and return it at once (or after up to `waitSeconds` ≤ 30). */
+			create,
+			job,
+			/** All results of a finished job, in the order the agent sent them. */
+			results,
+			cancel: (id: string) => this.post<AgentJob>(`${base}/${encodeURIComponent(id)}/cancel`),
+			/**
+			 * Run a job and wait for it: resolves with the finished job and its results, or throws
+			 * `AtlasApiError` (`agent_job_failed`) when it failed, expired or was cancelled.
+			 */
+			run: async <T = unknown>(
+				action: string,
+				params: unknown,
+				input: AgentJobInput & { pollMs?: number; maxWaitMs?: number } = {}
+			): Promise<{ job: AgentJob; results: T[] }> => {
+				const deadline = Date.now() + (input.maxWaitMs ?? ((input.timeoutSeconds ?? 300) + 60) * 1000);
+				let current = await create(action, params, { ...input, waitSeconds: 25 });
+				while (!FINISHED.includes(current.status)) {
+					if (Date.now() > deadline) {
+						await this.post(`${base}/${encodeURIComponent(current.id)}/cancel`).catch(() => undefined);
+						throw new AtlasApiError(504, 'agent_job_timeout', `${action} did not finish in time`);
+					}
+					await sleep(input.pollMs ?? 1000, this.#signal);
+					current = await job(current.id);
+				}
+				if (current.status !== 'succeeded')
+					throw new AtlasApiError(502, 'agent_job_failed', current.error ?? `${action} ${current.status}`);
+				return { job: current, results: await results<T>(current.id) };
+			}
+		};
 	}
 
 	/** The extension's own record store (collections declared in `storage.collections`). */

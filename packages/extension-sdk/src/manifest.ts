@@ -40,6 +40,31 @@ export const EXTENSION_CORE_SCOPES = [
 export const NET_HOST_SCOPE =
 	/^net:host:([a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*):(\d{1,5})$/;
 
+/**
+ * Agent actions an extension may run as `agent:<action>` through the Atlas agent (catalog v1),
+ * and `agent:credentials` to use the organisation's agent credentials in those jobs.
+ */
+export const AGENT_ACTION_NAMES = [
+	'net.ping',
+	'net.tcp_probe',
+	'net.arp_table',
+	'dns.lookup',
+	'snmp.get',
+	'snmp.walk',
+	'http.request',
+	'redfish.get'
+] as const;
+export type AgentActionName = (typeof AGENT_ACTION_NAMES)[number];
+export const AGENT_CREDENTIALS_SCOPE = 'agent:credentials';
+
+export function isAgentScope(value: string): boolean {
+	return (
+		value === AGENT_CREDENTIALS_SCOPE ||
+		(value.startsWith('agent:') &&
+			(AGENT_ACTION_NAMES as readonly string[]).includes(value.slice('agent:'.length)))
+	);
+}
+
 const id = z
 	.string()
 	.min(2)
@@ -62,7 +87,9 @@ const scope = z
 	.string()
 	.refine(
 		(value) =>
-			(EXTENSION_CORE_SCOPES as readonly string[]).includes(value) || isNetHostScope(value),
+			(EXTENSION_CORE_SCOPES as readonly string[]).includes(value) ||
+			isNetHostScope(value) ||
+			isAgentScope(value),
 		{ message: 'unknown or not allowed scope' }
 	);
 
@@ -230,8 +257,8 @@ export function checkManifest(
 	return errors.length ? { ok: false, errors } : { ok: true, manifest };
 }
 
-/** Scopes of a manifest that are core API scopes (the rest are `net:host:` grants). */
+/** Scopes of a manifest that are core API scopes (the rest are `net:host:` and agent grants). */
 export const coreScopesOf = (scopes: readonly string[]) =>
-	scopes.filter((scope) => !scope.startsWith('net:'));
+	scopes.filter((scope) => !scope.startsWith('net:') && !scope.startsWith('agent:'));
 export const netHostsOf = (scopes: readonly string[]) =>
 	scopes.filter(isNetHostScope).map((scope) => scope.slice('net:host:'.length));

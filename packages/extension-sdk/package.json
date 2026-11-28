@@ -1,6 +1,6 @@
 {
 	"name": "@atlas-cmdb/extension-sdk",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "Build, sign and run Atlas CMDB extensions",
 	"license": "MIT",
 	"type": "module",
