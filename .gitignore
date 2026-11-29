@@ -4,3 +4,6 @@ dist/
 *.atlasx
 .DS_Store
 .svelte-kit/
+# copied in by prepack
+packages/*/LICENSE
+packages/extension-sdk/README.md

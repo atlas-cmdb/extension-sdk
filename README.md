@@ -1,11 +1,12 @@
 # Atlas extension SDK
 
-Build, sign and run extensions for [Atlas CMDB](https://atlas-cmdb.com).
+Build, sign and run extensions for [Atlas CMDB](https://atlas-cmdb.com), a solution by
+[ProjectSource V.o.F.](https://projectsource.nl)
 
 | Package | What it is |
 | --- | --- |
-| [`@atlas-cmdb/extension-sdk`](packages/extension-sdk) | manifest schema, the `atlas-ext` CLI (build, sign, verify, dev) and the server runtime (`/server`) |
-| [`@atlas-cmdb/ui`](packages/ui) | the Atlas theme for extension UIs and the types of the `atlas` context |
+| [`@atlas-cmdb/extension-sdk`](https://www.npmjs.com/package/@atlas-cmdb/extension-sdk) | manifest schema, the `atlas-ext` CLI (build, sign, verify, dev) and the server runtime (`/server`) |
+| [`@atlas-cmdb/ui`](https://www.npmjs.com/package/@atlas-cmdb/ui) | the Atlas theme for extension UIs and the types of the `atlas` context |
 
 Official extensions live in [atlas-cmdb/extensions](https://github.com/atlas-cmdb/extensions).
 
@@ -30,6 +31,8 @@ signature.json         ed25519 signature of the publisher over everything above
   token scoped to the organisation and the `scopes` an admin approved.
 
 ## Quick start
+
+Node.js 20 or later.
 
 ```sh
 npm i -D @atlas-cmdb/extension-sdk @atlas-cmdb/ui vite svelte @sveltejs/vite-plugin-svelte
@@ -320,6 +323,10 @@ npm run build
 npm test
 ```
 
-## License
+To release, raise the version in the package's `package.json` and push a tag
+`extension-sdk-v<version>` or `ui-v<version>`. The **publish** workflow builds, tests and
+publishes that package to npm with provenance.
 
-MIT
+## Licence
+
+MIT © [ProjectSource V.o.F.](https://projectsource.nl)

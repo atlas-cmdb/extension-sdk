@@ -5,11 +5,18 @@
 	"license": "MIT",
 	"type": "module",
 	"repository": { "type": "git", "url": "git+https://github.com/atlas-cmdb/extension-sdk.git", "directory": "packages/ui" },
+	"homepage": "https://github.com/atlas-cmdb/extension-sdk/tree/main/packages/ui#readme",
+	"author": "ProjectSource V.o.F. (https://projectsource.nl)",
+	"publishConfig": { "access": "public", "provenance": true },
 	"exports": {
 		".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
 		"./theme.css": "./theme.css"
 	},
-	"files": ["dist", "theme.css"],
-	"scripts": { "build": "tsc -p tsconfig.json" },
+	"files": ["dist", "theme.css", "README.md"],
+	"scripts": {
+		"prepack": "node -e \"for (const f of ['LICENSE']) require('fs').copyFileSync('../../' + f, f)\"",
+		"postpack": "node -e \"for (const f of ['LICENSE']) require('fs').rmSync(f, { force: true })\"",
+		"build": "tsc -p tsconfig.json"
+	},
 	"devDependencies": { "typescript": "^5.9.0" }
 }

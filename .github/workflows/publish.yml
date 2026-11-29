@@ -1,0 +1,40 @@
+name: publish
+
+# Publishes one package to npm, with provenance, when its tag is pushed:
+#   extension-sdk-v<version>  ->  @atlas-cmdb/extension-sdk (packages/extension-sdk)
+#   ui-v<version>             ->  @atlas-cmdb/ui            (packages/ui)
+# The tag's version must match the package's package.json.
+on:
+  push:
+    tags: ['extension-sdk-v*', 'ui-v*']
+
+permissions:
+  contents: read
+  id-token: write # npm provenance, and trusted publishing once it is set up on npmjs.com
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - name: Package for this tag
+        id: package
+        run: |
+          tag="$GITHUB_REF_NAME"
+          dir="${tag%-v*}"
+          version="${tag##*-v}"
+          test -f "packages/$dir/package.json" || { echo "::error::no package for tag $tag"; exit 1; }
+          actual=$(node -p "require('./packages/$dir/package.json').version")
+          test "$actual" = "$version" || { echo "::error::tag $tag but packages/$dir/package.json has $actual"; exit 1; }
+          echo "dir=packages/$dir" >> "$GITHUB_OUTPUT"
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npm publish -w ${{ steps.package.outputs.dir }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

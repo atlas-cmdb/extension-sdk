@@ -5,6 +5,9 @@
 	"license": "MIT",
 	"type": "module",
 	"repository": { "type": "git", "url": "git+https://github.com/atlas-cmdb/extension-sdk.git", "directory": "packages/extension-sdk" },
+	"homepage": "https://github.com/atlas-cmdb/extension-sdk#readme",
+	"author": "ProjectSource V.o.F. (https://projectsource.nl)",
+	"publishConfig": { "access": "public", "provenance": true },
 	"bin": { "atlas-ext": "./dist/cli.js" },
 	"exports": {
 		".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
@@ -17,6 +20,8 @@
 	"files": ["dist", "atlas-extension.schema.json", "atlas-index.schema.json", "README.md"],
 	"engines": { "node": ">=20" },
 	"scripts": {
+		"prepack": "node -e \"for (const f of ['README.md', 'LICENSE']) require('fs').copyFileSync('../../' + f, f)\"",
+		"postpack": "node -e \"for (const f of ['README.md', 'LICENSE']) require('fs').rmSync(f, { force: true })\"",
 		"build": "tsc -p tsconfig.json && node dist/schema.js > atlas-extension.schema.json && node dist/index-schema.js > atlas-index.schema.json",
 		"test": "vitest run"
 	},
