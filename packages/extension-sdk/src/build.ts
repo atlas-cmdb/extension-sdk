@@ -89,6 +89,9 @@ async function bundleUi(root: string, outDir: string) {
 		build: {
 			outDir,
 			emptyOutDir: true,
+			// lib mode leaves ES output unminified by default; packages ship to browsers
+			minify: true,
+			target: 'es2022',
 			lib: { entry, formats: ['es'], fileName: () => 'index.mjs' },
 			rollupOptions: {
 				output: {
