@@ -1,7 +1,7 @@
 {
 	"name": "@atlas-cmdb/ui",
-	"version": "0.2.0",
-	"description": "Theme and types for Atlas CMDB extension UIs",
+	"version": "0.3.0",
+	"description": "Theme, types and Svelte 5 components for Atlas CMDB extension UIs",
 	"license": "MIT",
 	"type": "module",
 	"repository": { "type": "git", "url": "git+https://github.com/atlas-cmdb/extension-sdk.git", "directory": "packages/ui" },
@@ -10,13 +10,40 @@
 	"publishConfig": { "access": "public", "provenance": true },
 	"exports": {
 		".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
-		"./theme.css": "./theme.css"
+		"./theme.css": "./theme.css",
+		"./icons.css": "./icons.css",
+		"./components": {
+			"types": "./src/components/index.ts",
+			"svelte": "./src/components/index.ts",
+			"default": "./src/components/index.ts"
+		},
+		"./components/*": {
+			"types": "./src/components/*",
+			"svelte": "./src/components/*",
+			"default": "./src/components/*"
+		}
 	},
-	"files": ["dist", "theme.css", "README.md"],
+	"files": ["dist", "src/components", "!src/components/**/*.test.ts", "theme.css", "icons.css", "README.md"],
+	"sideEffects": ["*.css", "*.svelte"],
 	"scripts": {
 		"prepack": "node -e \"for (const f of ['LICENSE']) require('fs').copyFileSync('../../' + f, f)\"",
 		"postpack": "node -e \"for (const f of ['LICENSE']) require('fs').rmSync(f, { force: true })\"",
-		"build": "tsc -p tsconfig.json"
+		"build": "tsc -p tsconfig.json",
+		"check": "svelte-check --tsconfig ./tsconfig.check.json --fail-on-warnings",
+		"test": "vitest run"
 	},
-	"devDependencies": { "typescript": "^5.9.0" }
+	"dependencies": {
+		"bootstrap-icons": "^1.13.2",
+		"dompurify": "^3.4.0",
+		"marked": "^18.2.0"
+	},
+	"peerDependencies": {
+		"svelte": "^5.0.0"
+	},
+	"devDependencies": {
+		"svelte": "^5.57.0",
+		"svelte-check": "^4.7.0",
+		"typescript": "^5.9.0",
+		"vitest": "^4.0.0"
+	}
 }

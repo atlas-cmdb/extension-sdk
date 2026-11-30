@@ -89,6 +89,9 @@ async function bundleUi(root: string, outDir: string) {
 		build: {
 			outDir,
 			emptyOutDir: true,
+			// lib mode leaves ES output unminified by default; packages ship to browsers
+			minify: true,
+			target: 'es2022',
 			lib: { entry, formats: ['es'], fileName: () => 'index.mjs' },
 			rollupOptions: {
 				output: {
@@ -123,7 +126,10 @@ export async function buildPackage(options: BuildOptions): Promise<BuildResult> 
 		(manifest.contributes.pages?.length ?? 0) +
 			(manifest.contributes.assetTabs?.length ?? 0) +
 			(manifest.contributes.widgets?.length ?? 0) +
-			(manifest.contributes.settingsPanel ? 1 : 0) >
+			(manifest.contributes.settingsPanel ? 1 : 0) +
+			(manifest.contributes.assetSection ? 1 : 0) +
+			(manifest.contributes.addAssetSection ? 1 : 0) +
+			(manifest.contributes.import ? 1 : 0) >
 		0;
 	if (contributesUi && !files.has('ui/index.mjs'))
 		throw new Error('The manifest contributes UI but there is no ui/index.ts or ui/index.js');

@@ -37,6 +37,12 @@
 		--atlas-color-border: var(--color-border-primary);
 		--atlas-color-primary: var(--color-primary);
 		--atlas-color-primary-contrast: var(--color-primary-contrast);
+		--atlas-color-text-faint: var(--color-text-muted);
+		--atlas-color-secondary: var(--color-secondary);
+		--atlas-color-success: var(--color-success);
+		--atlas-color-warning: var(--color-warning);
+		--atlas-color-danger: var(--color-danger);
+		--atlas-color-info: var(--color-info);
 
 		display: block;
 		color: var(--atlas-color-text);

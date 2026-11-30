@@ -98,6 +98,48 @@ describe('manifest', () => {
 	});
 });
 
+describe('import contribution', () => {
+	const withImport = (element: string, columns: unknown[]) =>
+		checkManifest({ ...manifest, atlasApi: '^1.3', contributes: { import: { element, columns } } });
+	const errors = (result: ReturnType<typeof checkManifest>) => (result.ok ? [] : result.errors);
+
+	it('takes columns and a planner element of the package', () => {
+		expect(
+			withImport('hello-import', [
+				{ name: 'rack', description: 'Rack name', aliases: ['rack_name'], text: true },
+				{ name: 'face', description: 'Face', options: ['front', 'back'] }
+			]).ok
+		).toBe(true);
+		expect(errors(withImport('other-import', [{ name: 'a', description: 'A' }]))).toEqual([
+			'contributes: element "other-import" must start with "hello-"'
+		]);
+		expect(withImport('hello-import', []).ok).toBe(false);
+	});
+
+	it('refuses a name or alias used twice, compared like sheet headers', () => {
+		expect(
+			errors(
+				withImport('hello-import', [
+					{ name: 'rack', description: 'R' },
+					{ name: 'rack_name', description: 'N', aliases: ['Rack'] }
+				])
+			)
+		).toEqual(['contributes.import.columns: a name or alias is used twice']);
+	});
+
+	it('needs a UI entry for the planner', async () => {
+		const root = mkdtempSync(join(tmpdir(), 'atlas-ext-test-'));
+		writeFileSync(
+			join(root, 'atlas-extension.json'),
+			JSON.stringify({
+				...manifest,
+				contributes: { import: { element: 'hello-import', columns: [{ name: 'a', description: 'A' }] } }
+			})
+		);
+		await expect(buildPackage({ root, skipUi: true })).rejects.toThrow(/no ui\/index/);
+	});
+});
+
 describe('runtime isolation', () => {
 	const base = { id: 'probe', name: 'Probe', version: '1.0.0', publisher: 'acme', atlasApi: '^1.0' };
 	it('defaults to shared and needs an image for per-organisation containers', () => {

@@ -70,6 +70,60 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 		signal?.addEventListener('abort', () => (clearTimeout(timer), reject(signal.reason)), { once: true });
 	});
 
+export type ChangeOp =
+	| { op: 'asset.create'; ref: string; name: string; category_id: string; state?: string; icon?: string; description?: string; values?: Record<string, unknown> }
+	| { op: 'asset.update'; asset: string; name?: string; state?: string; icon?: string; description?: string; category_id?: string; values?: Record<string, unknown> }
+	| { op: 'asset.delete'; asset: string }
+	| { op: 'expect'; asset: string; revision: number }
+	| { op: 'relation.put'; source: string; target: string; type: string; key?: string; properties?: Record<string, unknown> }
+	| { op: 'relation.delete'; source: string; type: string; key?: string }
+	| { op: 'group.put'; source: string; type: string; label: string; min_healthy?: number; members: { target?: string; key?: string }[] }
+	| { op: 'group.delete'; source: string; type: string; label: string };
+
+export type ChangeRequest = { label?: string; reason?: string; reverts?: string; ops: ChangeOp[] };
+export type ChangeResult = { change_id: string; refs: Record<string, string>; revisions: Record<string, number> };
+
+export type PackageQuery = {
+	ids?: string[];
+	/** an asset and everything that points at it through `via` relations (names or keys), recursively */
+	around?: { asset: string; via: string[]; depth?: number };
+	where?: { field: string; in: (string | number | boolean)[] }[];
+	include_deleted?: boolean;
+	relations?: boolean;
+};
+
+export type PackageAsset = {
+	id: string;
+	name: string;
+	icon: string | null;
+	description: string | null;
+	state: string;
+	category_id: string;
+	revision: number;
+	updated_at: string;
+	/** the package's values by field name (without the `<package>.` prefix) */
+	values: Record<string, unknown>;
+};
+
+export type PackageRelation = {
+	id: string;
+	type: string;
+	source: string;
+	target: string;
+	key: string;
+	properties: Record<string, unknown>;
+	group_id: string | null;
+};
+
+export type PackageGroup = { id: string; source: string; type: string; label: string; min_healthy: number; relation_ids: string[] };
+
+export type PackageData = {
+	assets: PackageAsset[];
+	relations: PackageRelation[];
+	groups: PackageGroup[];
+	categories: Record<string, { id: string; name: string; path: string[] }>;
+};
+
 export class AtlasClient {
 	readonly #base: string;
 	readonly #token: string;
@@ -181,6 +235,47 @@ export class AtlasClient {
 				return { job: current, results: await results<T>(current.id) };
 			}
 		};
+	}
+
+	/**
+	 * One change set of many operations (scope `asset:write`; relation operations also
+	 * `relation:write`): everything commits or nothing does, and the asset history shows one change.
+	 * Created assets get a `ref` that later operations name as `ref:<ref>`.
+	 */
+	changes(request: ChangeRequest): Promise<ChangeResult> {
+		return this.post<ChangeResult>('changes', request);
+	}
+
+	/**
+	 * Assets with the values of a package's fields, its relations and groups, in one read
+	 * (scope `asset:read`). See `PackageQuery` for which assets.
+	 */
+	packageData(packageKey: string, query: PackageQuery = {}): Promise<PackageData> {
+		return this.post<PackageData>(`packages/${encodeURIComponent(packageKey)}/query`, query);
+	}
+
+	/**
+	 * Store a file of this extension (an image, a PDF); answers the URL members of the
+	 * organisation open it with. `owner`: an asset id or `organization`.
+	 */
+	async storeFile(
+		packageKey: string,
+		file: Blob,
+		options: { name: string; owner: string }
+	): Promise<{ url: string; object_name: string; type: string; size: number }> {
+		const form = new FormData();
+		form.set('file', file, options.name);
+		form.set('owner', options.owner);
+		const response = await fetch(new URL(`packages/${encodeURIComponent(packageKey)}/files`, this.#base), {
+			method: 'POST',
+			headers: { authorization: `Bearer ${this.#token}`, accept: 'application/json' },
+			body: form,
+			signal: this.#signal
+		});
+		const json = await response.json().catch(() => undefined);
+		if (!response.ok)
+			throw new AtlasApiError(response.status, json?.code ?? 'error', json?.detail ?? json?.title ?? response.statusText);
+		return json;
 	}
 
 	/** Members of the organisation (scope `member:read`). */

@@ -1,0 +1,9 @@
+/*
+ * @atlas-cmdb/ui/icons.css: the Bootstrap Icons font (MIT, https://icons.getbootstrap.com),
+ * which `Icon` uses by class name (`bi bi-<name>`).
+ *
+ * Atlas already loads it on every page, so light-DOM extension elements need nothing. Import
+ * this for a local preview page, or adopt it into a shadow root (the `.bi-*` rules do not
+ * reach into shadow roots, the font itself does).
+ */
+@import 'bootstrap-icons/font/bootstrap-icons.css';

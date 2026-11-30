@@ -25,6 +25,10 @@ signature.json         ed25519 signature of the publisher over everything above
   asset tabs, home-page widgets and the settings page — and gives each one an `atlas`
   context (organisation, user, `atlas.api.call(fn, input)`, navigation, toasts). Your
   elements get the Atlas theme in their shadow root, so plain HTML looks like Atlas.
+  A page sits under a header Atlas draws: the manifest's `title` and `description`, which the
+  page can change (`atlas.page.setTitle()`, `setDescription()`), and an element for its
+  buttons (`atlas.page.actionsSlot()`). Full-screen pages (`layout: "fullscreen"`) draw
+  everything themselves.
 - **Server** (optional): an OCI image, pinned by digest in the manifest. Atlas runs it in
   a locked-down container and calls your `functions`. The container has no database and
   no network: it reads and writes Atlas data through the Atlas API with a short-lived
@@ -265,6 +269,40 @@ call only when its token is for that organisation, and removes containers that h
 for a while (the next call starts them again), so do not rely on memory surviving. The code is
 the same in both modes.
 
+## Spreadsheet import
+
+A package takes part in Atlas' spreadsheet import (`atlasApi` 1.3) with `contributes.import`:
+the columns it reads, and a non-visual element that plans them in the browser. A UI-only
+package needs no server part for it.
+
+```jsonc
+"contributes": {
+	"import": {
+		"element": "my-ext-import",
+		"columns": [
+			{ "name": "rack", "aliases": ["rack_name"], "description": "Rack name", "text": true },
+			{ "name": "face", "description": "front or back", "options": ["front", "back"] },
+			{ "name": "part_number", "description": "Matched against the library" }
+		]
+	}
+}
+```
+
+- A sheet header matches Atlas' own columns first, then `<package>.<name>`, then a column's name
+  or alias. A column named like an Atlas column (`part_number`, `serial_number`, `hostname`, …)
+  reads that column instead of adding one. The import template lists the columns, with a
+  dropdown for `options`.
+- After Atlas checks the file, the import page creates the element hidden, assigns `atlas` and
+  calls `planImport(input)` (types `ImportPlannerInput` / `ImportPlannerResult` in
+  `@atlas-cmdb/ui`). With Svelte, `export async function planImport(…)` from the component.
+- `input.rows` are the rows that fill one of the package's columns or whose category it is
+  switched on for. Answer row errors and warnings, `switch_on` (categories, or `row:<n>` for
+  that row's category) and `ops`: change-set operations as for `atlas.api.changes`, where
+  `row:<n>` is the asset of row `n`.
+- Errors block the import. On import Atlas writes its rows, then your switches and operations,
+  in one transaction and one change, as the member through the package. Operations may only
+  name rows you were given, and cannot delete assets.
+
 ## Installing
 
 Atlas instance admins install packages from a registry (**Settings → Extensions → Store**) or
@@ -312,7 +350,8 @@ id, version, scopes and image match.
   `snmp.walk`, `http.request`, `redfish.get`) plus `agent:credentials` for Atlas agent jobs.
   Agent jobs are never available on behalf of a viewer.
 - Packages using jobs, providers, MCP tools, inbound endpoints or the new setting types declare
-  `"atlasApi": "^1.1"`.
+  `"atlasApi": "^1.1"`; packages with `contributes.import` declare `"atlasApi": "^1.3"`;
+  packages with a page `description` or that use `atlas.page` declare `"atlasApi": "^1.4"`.
 - Archive entries live under `ui/` or `assets/`; no links, at most 500 files, 5 MB per file, 20 MB in total.
 
 ## Development

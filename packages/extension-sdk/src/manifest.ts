@@ -126,7 +126,7 @@ export const netHostsOf = (scopes: readonly string[]) =>
  */
 
 /** Extension API version this Atlas build implements; manifests declare a range (`atlasApi`). */
-export const ATLAS_EXTENSION_API = '1.1.0';
+export const ATLAS_EXTENSION_API = '1.4.0';
 
 const id = z
 	.string()
@@ -145,6 +145,97 @@ const pagePath = z
 	.string()
 	.max(200)
 	.regex(/^([a-z0-9-]+|\[[a-z_][a-z0-9_]*\])(\/([a-z0-9-]+|\[[a-z_][a-z0-9_]*\]))*$/);
+
+const fieldName = z.string().regex(/^[a-z][a-z0-9_]{0,47}$/, 'lowercase letters, digits and _');
+
+/** Input types a package field may have, and how its values are stored (see field.repository). */
+export const PACKAGE_FIELD_TYPES = [
+	'text',
+	'textarea',
+	'number',
+	'checkbox',
+	'select',
+	'date',
+	'datetime',
+	'url',
+	'email',
+	'color',
+	'json'
+] as const;
+
+/**
+ * A field the package keeps on assets of the categories it is switched on for (key
+ * `<package>.<name>`). Users read it with the asset; only the package writes it.
+ */
+const packageField = z
+	.object({
+		name: fieldName,
+		label: name,
+		type: z.enum(PACKAGE_FIELD_TYPES),
+		description: z.string().max(400).optional(),
+		options: z
+			.array(z.object({ value: z.string().max(100), label: z.string().max(100) }))
+			.max(200)
+			.optional(),
+		multiple: z.boolean().optional(),
+		min: z.number().optional(),
+		max: z.number().optional(),
+		unit: z.string().max(20).optional(),
+		/** not listed with the asset's fields (layout data the package shows itself) */
+		hidden: z.boolean().optional(),
+		/** found by the organisation search */
+		searchable: z.boolean().optional()
+	})
+	.strict();
+
+/**
+ * A column the package reads in the spreadsheet import (`contributes.import`). The sheet header
+ * is the name, an alias, or `<package>.<name>`; a name core already knows (e.g. `part_number`)
+ * reads that core column instead of adding one.
+ */
+const importColumn = z
+	.object({
+		name: fieldName,
+		label: name.optional(),
+		description: z.string().min(1).max(400),
+		aliases: z.array(z.string().min(1).max(48)).max(10).optional(),
+		/** kept as text in the template, so Excel leaves serials and part numbers alone */
+		text: z.boolean().optional(),
+		/** a dropdown in the template */
+		options: z.array(z.string().min(1).max(100)).max(200).optional()
+	})
+	.strict();
+
+const ASSET_STATES = ['ACTIVE', 'DEGRADED', 'MAINTENANCE', 'INACTIVE', 'DEPRECATED'] as const;
+const effects = z.partialRecord(z.enum(ASSET_STATES), z.enum(ASSET_STATES));
+
+/** A relation type the package owns (key `<package>.<name>`); only the package writes them. */
+const relationKind = z
+	.object({
+		name: fieldName,
+		label: name,
+		reverseLabel: name,
+		description: z.string().max(400).optional(),
+		icon,
+		/** how a state of the target (forward) or source (reverse) affects the other side */
+		effects: z.object({ forward: effects.optional(), reverse: effects.optional() }).optional(),
+		maxTargetsPerSource: z.number().int().min(1).max(1000).optional(),
+		acyclic: z.boolean().optional(),
+		properties: z
+			.record(
+				fieldName,
+				z
+					.object({
+						type: z.enum(['string', 'number', 'boolean']),
+						label: z.string().max(80).optional(),
+						required: z.boolean().optional(),
+						options: z.array(z.string().max(100)).max(100).optional()
+					})
+					.strict()
+			)
+			.optional()
+	})
+	.strict();
 
 const scope = z
 	.string()
@@ -204,17 +295,39 @@ const contributes = z
 				z.object({
 					path: pagePath,
 					title: name,
+					/** under the title in the page header; the page can change it (`atlas.page`) */
+					description: z.string().min(1).max(200).optional(),
 					element,
 					load: fnName.optional(),
+					/** `fullscreen`: the page fills the window next to the sidebar (no page padding) */
+					layout: z.enum(['default', 'fullscreen']).optional(),
 					permission
 				})
 			)
 			.max(20)
 			.optional(),
 		assetTabs: z
-			.array(z.object({ id, label: name, icon, element, permission }))
+			.array(
+				z.object({
+					id,
+					label: name,
+					icon,
+					element,
+					/** `category`: only on assets of categories the package is switched on for */
+					when: z.enum(['always', 'category']).optional(),
+					permission
+				})
+			)
 			.max(10)
 			.optional(),
+		/** a switch in category settings that attaches the package's `fields` to the category */
+		categoryToggle: z
+			.object({ label: name, description: z.string().max(400).optional() })
+			.optional(),
+		/** shown on the asset page in place of the package's fields (categories it is on for) */
+		assetSection: z.object({ title: name.optional(), element }).optional(),
+		/** shown in Add asset for categories the package is on for; reports values to create with */
+		addAssetSection: z.object({ element }).optional(),
 		widgets: z
 			.array(
 				z.object({
@@ -229,6 +342,15 @@ const contributes = z
 			.max(10)
 			.optional(),
 		settingsPanel: z.object({ element }).optional(),
+		/**
+		 * Columns of the spreadsheet import and the element that plans them: the import page runs
+		 * the element's `planImport` in the browser and commits what it returns with the import
+		 * (docs/extension-framework.md, "Import contribution").
+		 */
+		import: z
+			.object({ element, columns: z.array(importColumn).min(1).max(40) })
+			.strict()
+			.optional(),
 		/** live readings for an asset (asset page, DCIM); called by core without a user */
 		metrics: z.object({ function: fnName }).optional(),
 		/** events for the organisation calendar; called by core without a user */
@@ -333,9 +455,21 @@ export const extensionManifestSchema = z
 			)
 			.max(10)
 			.default([]),
+		/** fields the package keeps on assets, see `categoryToggle` */
+		fields: z.array(packageField).max(200).default([]),
+		/** relation types the package owns */
+		relationKinds: z.array(relationKind).max(20).default([]),
 		contributes: contributes.default({})
 	})
 	.strict();
+
+/** How the import compares sheet headers: lowercase, runs of other characters as `_`. */
+export const headerKey = (header: string) =>
+	header
+		.trim()
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '_')
+		.replace(/^_|_$/g, '');
 
 export type ExtensionManifest = z.infer<typeof extensionManifestSchema>;
 
@@ -367,7 +501,10 @@ export function checkManifest(
 		...(c.pages ?? []).map((page) => page.element),
 		...(c.assetTabs ?? []).map((tab) => tab.element),
 		...(c.widgets ?? []).map((widget) => widget.element),
-		...(c.settingsPanel ? [c.settingsPanel.element] : [])
+		...(c.settingsPanel ? [c.settingsPanel.element] : []),
+		...(c.assetSection ? [c.assetSection.element] : []),
+		...(c.addAssetSection ? [c.addAssetSection.element] : []),
+		...(c.import ? [c.import.element] : [])
 	];
 	for (const tag of elements)
 		if (!tag.startsWith(prefix) || tag.length === prefix.length)
@@ -426,6 +563,30 @@ export function checkManifest(
 		(c.calendarSources ?? []).map((source) => source.id),
 		'contributes.calendarSources'
 	);
+	unique(
+		manifest.fields.map((field) => field.name),
+		'fields'
+	);
+	unique(
+		manifest.relationKinds.map((kind) => kind.name),
+		'relationKinds'
+	);
+	for (const field of manifest.fields)
+		if (field.type === 'select' && !field.options?.length)
+			errors.push(`fields: "${field.name}" is a select without options`);
+	if ((c.categoryToggle || c.assetSection || c.addAssetSection) && !manifest.fields.length)
+		errors.push('fields: categoryToggle, assetSection and addAssetSection need fields');
+	if (c.import) {
+		unique(
+			c.import.columns.map((column) => column.name),
+			'contributes.import.columns'
+		);
+		const normalized = c.import.columns.flatMap((column) =>
+			[column.name, ...(column.aliases ?? [])].map(headerKey)
+		);
+		if (new Set(normalized).size !== normalized.length)
+			errors.push('contributes.import.columns: a name or alias is used twice');
+	}
 	if (manifest.jobs.length > 0 && !manifest.image)
 		errors.push('image: required when the package declares jobs');
 	for (const scope of manifest.scopes) {

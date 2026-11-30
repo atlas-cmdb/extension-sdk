@@ -1,6 +1,6 @@
 # @atlas-cmdb/ui
 
-The Atlas look and the types for [Atlas CMDB](https://atlas-cmdb.com) extension UIs.
+The Atlas look, the types and a Svelte 5 component kit for [Atlas CMDB](https://atlas-cmdb.com) extension UIs.
 Build the extension itself with [`@atlas-cmdb/extension-sdk`](https://www.npmjs.com/package/@atlas-cmdb/extension-sdk).
 
 ```sh
@@ -47,6 +47,65 @@ import css from '@atlas-cmdb/ui/theme.css?inline';
 
 adoptTheme(this.shadowRoot!, css);
 ```
+
+## Components
+
+Svelte 5 components with the Atlas look, shipped as source (the `svelte` export condition), so
+your extension's build compiles them along with your own elements:
+
+```svelte
+<svelte:options customElement={{ tag: 'acme-rooms', shadow: 'none' }} />
+<script lang="ts">
+	import { Button, Icon, Modal, Toaster, toasts } from '@atlas-cmdb/ui/components';
+	// or one file: import Button from '@atlas-cmdb/ui/components/Button.svelte';
+	let show = $state(false);
+</script>
+
+<Toaster />
+<Button variant="primary" onclick={() => (show = true)}><Icon icon="plus-lg" margin="right" />Add room</Button>
+<Modal bind:show title="Add room">…</Modal>
+```
+
+They work in light DOM (`shadow: 'none'`, inside the Atlas page) and in a shadow root, in light
+and dark mode. Colours come from the `--atlas-*` tokens, each falling back to Atlas' own theme
+variable (e.g. `var(--atlas-color-border, var(--color-border-primary))`). Overlays (Modal,
+Dropdown, Tooltip, PopupMenu, Toaster, FloatingActionButton) use the browser's top layer
+(`<dialog>` / `popover`), so no clipped or transformed ancestor hides them.
+
+Icons are [Bootstrap Icons](https://icons.getbootstrap.com) by name. Atlas loads the icon font on
+every page; on a local preview page, or in a shadow root, import `@atlas-cmdb/ui/icons.css`.
+
+| Component | Props (snippets in *italics*) |
+| --- | --- |
+| `Button` | `variant` (default, primary, secondary, success, warning, danger, info, transparent), `size` (xs–xxl), `transparent`, `round`, `pill`, `block`, `flex`, `fit`, `padding`, `loading`, `active`, `disabled`, `href`, `type`, `form`, `justify`, `align`, `class`, any button attribute; *children({ hover })*; CSS `--text`, `--bg`, `--padding` |
+| `Icon` | `icon`, `fallback`, `margin` (left, right, top, bottom), `color`, `rotation`, `spin`, `title`, `aria-label`, `class`, `style` |
+| `Input` | `type` (text, number, email, …, hidden, select, checkbox, textarea, file), `name`, `label`, `description`, `descriptionAsTooltip`, `info`, `required`, `readonly`, `wrapperStyle`, `block`, `bind:value`, `bind:element`, plus the control's props (`options`, `placeholder`, `rows`, `accept`, `min`, `onchange`…); CSS `--mb` |
+| `FieldShell` | `name`, `type`, `label`, `description`, `descriptionAsTooltip`, `info`, `for`, `required`, `readonly`, `wrapperStyle`, `block`; *children*. Inner controls with class `form-control` get the input look |
+| `CheckboxInput` | `variant` (slider, checkbox), `bind:value`, `name` (posts `true`/`false`), `disabled`, `onchange`; *children* (label) |
+| `SelectInput`, `TextareaInput`, `FileInput` | the controls behind `Input` (`options`/`placeholder`/`multiple`; `rows`/`autoscale`/`minRows`; `accept`/`multiple`/`onupload`/`showUploadList`) |
+| `SearchBox` | `bind:value`, `placeholder`, `icon`, `aria-label`, `name`; CSS `--max-width` |
+| `Flexbox` | `justify`, `align`, `direction`, `wrap`, `gap`, `columnGap`, `rowGap`, `fit`, `inline`, `type`, `bind:element`, any attribute |
+| `Section` | `title`, `description` (text or snippet), `collapsible`, `bind:show`, `padding`, `fit`, `breakpoints`, `type`, `id`, `class`, `style`; *headerPrefix*, *headerSuffix({ show })* |
+| `Card` | `title`, `description`, `topTitle`, `size`, `variant`, `color`, `fit`, `href`, `onclick`, `onHeaderClick`, `headerStyle`, `bind:cardElement`, `class`, `style`; *prefix*, *header* (beside the title) |
+| `Page` | `title`, `description`, `show_title`, `fit`; *prefix*, *suffix* (actions) |
+| `Row` / `Col` | Row: `gutters`, `fit`; Col: `xs` `sm` `md` `lg` `xl` `xxl` (1–12, `auto`, `none`), `fit` |
+| `Table` / `Item` | Table: `columns`, `rows`, `style`, `wrapperStyle`; *head* (header cells). Item: `type` (row, header, data, none), `data`, `onclick(event, data)`, `colspan` |
+| `Tabs` | `tabs` (`{ value, label, count? }` or `{ href, label, exact? }`), `bind:selected`, `onchange`, `variant` (pill, underline), `aria-label`, `class` |
+| `Progress` | `value`, `max`, `type` (bar, steps, circle), `stepCount`, `barHeight`, `progressColor`; CSS `--bar`, `--bg` |
+| `Markdown` | `value` (GitHub-flavoured Markdown, sanitised with DOMPurify) |
+| `ProfileButton` | `profile` (`given_name`, `family_name`, `email`, `profile_picture`), `elements`, `imageStyle`; *subtitle*, *tooltip*; CSS `--text` |
+| `Modal` | `bind:show`, `title`, `description`, `dismissible`, `self_dismiss`, `closeLabel`, `padding`, `alignVertical`, `unstyled`, `onclose`, `id`, `class`, `style`; *footer({ close })*, *header({ close })*; CSS `--width`, `--height`, `--max-width` |
+| `Dropdown` | `bind:show`, `icon`, `alignHorizontal`, `alignVertical`, `hideOnClick`, `spacing`, `styleButton`, `class`, `style` and any `Button` prop; *menu*, *button_children({ show })*; CSS `--width` |
+| `Tooltip` | `text` (text or snippet), `position`, `trigger` (hover, focus, click), `delay`, `textSize`, `shortcut`, `target`, `disablePointerEvents` |
+| `PopupMenu` | `open`, `x`, `y`, `label`, `items` (`{ id, label, icon?, href?, onselect?, disabled?, danger?, group? }`), `onclose` |
+| `FloatingPanel` | `id`, `title`, `icon`, `corner`, `width`, `onclose`, `closeLabel`, `class`; *children*. `use:floatingPanelObstacle={{ id, margin }}` marks what panels avoid; CSS `--floating-panel-inset` |
+| `Popout` | `bind:open`, `bind:host`, `name`, `title`, `width`, `height`, `class`, `onblocked`; *children(scope)*, *placeholder({ focus, close, window, popped })* |
+| `FloatingActionButton` | `label`, `icon`, `variant` and any `Button` prop; CSS `--fab-offset-bottom` |
+| `Toaster` | mount once; shows `toasts.push({ message, title?, variant?, duration?, progress?, icon?, actions?, onclick? })` |
+
+Helpers from `@atlas-cmdb/ui/components`: `toasts` (`push`, `delete`, `clear`, `list`, store
+`subscribe`), `theme` (a store of `'light' | 'dark'` that follows `<html data-theme>`),
+`renderMarkdown`, `markdownToPlainText`, and the placement math (`placeFloating`, `placeAtPoint`).
 
 ## Licence
 
