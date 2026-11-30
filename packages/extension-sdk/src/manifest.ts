@@ -126,7 +126,7 @@ export const netHostsOf = (scopes: readonly string[]) =>
  */
 
 /** Extension API version this Atlas build implements; manifests declare a range (`atlasApi`). */
-export const ATLAS_EXTENSION_API = '1.2.0';
+export const ATLAS_EXTENSION_API = '1.3.0';
 
 const id = z
 	.string()
@@ -185,6 +185,24 @@ const packageField = z
 		hidden: z.boolean().optional(),
 		/** found by the organisation search */
 		searchable: z.boolean().optional()
+	})
+	.strict();
+
+/**
+ * A column the package reads in the spreadsheet import (`contributes.import`). The sheet header
+ * is the name, an alias, or `<package>.<name>`; a name core already knows (e.g. `part_number`)
+ * reads that core column instead of adding one.
+ */
+const importColumn = z
+	.object({
+		name: fieldName,
+		label: name.optional(),
+		description: z.string().min(1).max(400),
+		aliases: z.array(z.string().min(1).max(48)).max(10).optional(),
+		/** kept as text in the template, so Excel leaves serials and part numbers alone */
+		text: z.boolean().optional(),
+		/** a dropdown in the template */
+		options: z.array(z.string().min(1).max(100)).max(200).optional()
 	})
 	.strict();
 
@@ -322,6 +340,15 @@ const contributes = z
 			.max(10)
 			.optional(),
 		settingsPanel: z.object({ element }).optional(),
+		/**
+		 * Columns of the spreadsheet import and the element that plans them: the import page runs
+		 * the element's `planImport` in the browser and commits what it returns with the import
+		 * (docs/extension-framework.md, "Import contribution").
+		 */
+		import: z
+			.object({ element, columns: z.array(importColumn).min(1).max(40) })
+			.strict()
+			.optional(),
 		/** live readings for an asset (asset page, DCIM); called by core without a user */
 		metrics: z.object({ function: fnName }).optional(),
 		/** events for the organisation calendar; called by core without a user */
@@ -434,6 +461,14 @@ export const extensionManifestSchema = z
 	})
 	.strict();
 
+/** How the import compares sheet headers: lowercase, runs of other characters as `_`. */
+export const headerKey = (header: string) =>
+	header
+		.trim()
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '_')
+		.replace(/^_|_$/g, '');
+
 export type ExtensionManifest = z.infer<typeof extensionManifestSchema>;
 
 export type ManifestCheck =
@@ -466,7 +501,8 @@ export function checkManifest(
 		...(c.widgets ?? []).map((widget) => widget.element),
 		...(c.settingsPanel ? [c.settingsPanel.element] : []),
 		...(c.assetSection ? [c.assetSection.element] : []),
-		...(c.addAssetSection ? [c.addAssetSection.element] : [])
+		...(c.addAssetSection ? [c.addAssetSection.element] : []),
+		...(c.import ? [c.import.element] : [])
 	];
 	for (const tag of elements)
 		if (!tag.startsWith(prefix) || tag.length === prefix.length)
@@ -538,6 +574,17 @@ export function checkManifest(
 			errors.push(`fields: "${field.name}" is a select without options`);
 	if ((c.categoryToggle || c.assetSection || c.addAssetSection) && !manifest.fields.length)
 		errors.push('fields: categoryToggle, assetSection and addAssetSection need fields');
+	if (c.import) {
+		unique(
+			c.import.columns.map((column) => column.name),
+			'contributes.import.columns'
+		);
+		const normalized = c.import.columns.flatMap((column) =>
+			[column.name, ...(column.aliases ?? [])].map(headerKey)
+		);
+		if (new Set(normalized).size !== normalized.length)
+			errors.push('contributes.import.columns: a name or alias is used twice');
+	}
 	if (manifest.jobs.length > 0 && !manifest.image)
 		errors.push('image: required when the package declares jobs');
 	for (const scope of manifest.scopes) {

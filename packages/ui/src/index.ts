@@ -49,3 +49,59 @@ export function adoptTheme(root: ShadowRoot, css: string) {
 	sheet.replaceSync(css);
 	root.adoptedStyleSheets = [sheet, ...root.adoptedStyleSheets];
 }
+
+/** A column of `contributes.import`, as the planner gets it back. */
+export type ImportColumn = {
+	name: string;
+	label?: string;
+	description: string;
+	aliases?: string[];
+	text?: boolean;
+	options?: string[];
+};
+
+/** A spreadsheet row Atlas hands an import planner (atlasApi 1.3). */
+export type ImportPlannerRow = {
+	/** the sheet row number; `row:<row>` names this row's asset (and category) in the result */
+	row: number;
+	action: 'create' | 'update';
+	/** the existing asset of an update; null for a new one */
+	asset_id: string | null;
+	name: string;
+	/** `id` is null for a category the import creates */
+	category: { id: string | null; label: string; switched_on: boolean } | null;
+	/** Atlas found errors in the row; it is not imported until they are fixed */
+	has_errors: boolean;
+	/** the package's columns that are filled in, by column name */
+	cells: Record<string, string | number | boolean>;
+};
+
+/** `planImport(input)`'s input: the rows that fill one of the package's columns or are in a category it is on for. */
+export type ImportPlannerInput = {
+	extension: string;
+	columns: ImportColumn[];
+	rows: ImportPlannerRow[];
+};
+
+/**
+ * What `planImport` returns. Atlas shows the row issues in the import preview (errors block the
+ * import) and commits `switch_on` and `ops` with the core rows, in one change.
+ */
+export type ImportPlannerResult = {
+	rows?: { row: number; errors?: string[]; warnings?: string[] }[];
+	warnings?: string[];
+	/** categories to switch the package on for: ids, or `row:<row>` for that row's category */
+	switch_on?: string[];
+	/** change-set operations (`atlas.api.changes`); `row:<row>` is the asset of that row; no `asset.delete` */
+	ops?: unknown[];
+};
+
+/**
+ * The element of `contributes.import`: Atlas creates it hidden on the import page, assigns
+ * `atlas` and calls `planImport`. With Svelte, export the function from the component
+ * (`export async function planImport(…)`), which makes it a method of the custom element.
+ */
+export type ImportPlannerElement = HTMLElement & {
+	atlas?: AtlasContext;
+	planImport(input: ImportPlannerInput): Promise<ImportPlannerResult>;
+};

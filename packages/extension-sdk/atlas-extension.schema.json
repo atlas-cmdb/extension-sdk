@@ -764,6 +764,70 @@
 						"element"
 					]
 				},
+				"import": {
+					"type": "object",
+					"properties": {
+						"element": {
+							"type": "string",
+							"pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)+$"
+						},
+						"columns": {
+							"minItems": 1,
+							"maxItems": 40,
+							"type": "array",
+							"items": {
+								"type": "object",
+								"properties": {
+									"name": {
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_]{0,47}$"
+									},
+									"label": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 80
+									},
+									"description": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 400
+									},
+									"aliases": {
+										"maxItems": 10,
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 48
+										}
+									},
+									"text": {
+										"type": "boolean"
+									},
+									"options": {
+										"maxItems": 200,
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 100
+										}
+									}
+								},
+								"required": [
+									"name",
+									"description"
+								],
+								"additionalProperties": false
+							}
+						}
+					},
+					"required": [
+						"element",
+						"columns"
+					],
+					"additionalProperties": false
+				},
 				"metrics": {
 					"type": "object",
 					"properties": {
