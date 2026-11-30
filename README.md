@@ -25,6 +25,10 @@ signature.json         ed25519 signature of the publisher over everything above
   asset tabs, home-page widgets and the settings page — and gives each one an `atlas`
   context (organisation, user, `atlas.api.call(fn, input)`, navigation, toasts). Your
   elements get the Atlas theme in their shadow root, so plain HTML looks like Atlas.
+  A page sits under a header Atlas draws: the manifest's `title` and `description`, which the
+  page can change (`atlas.page.setTitle()`, `setDescription()`), and an element for its
+  buttons (`atlas.page.actionsSlot()`). Full-screen pages (`layout: "fullscreen"`) draw
+  everything themselves.
 - **Server** (optional): an OCI image, pinned by digest in the manifest. Atlas runs it in
   a locked-down container and calls your `functions`. The container has no database and
   no network: it reads and writes Atlas data through the Atlas API with a short-lived
@@ -346,7 +350,8 @@ id, version, scopes and image match.
   `snmp.walk`, `http.request`, `redfish.get`) plus `agent:credentials` for Atlas agent jobs.
   Agent jobs are never available on behalf of a viewer.
 - Packages using jobs, providers, MCP tools, inbound endpoints or the new setting types declare
-  `"atlasApi": "^1.1"`; packages with `contributes.import` declare `"atlasApi": "^1.3"`.
+  `"atlasApi": "^1.1"`; packages with `contributes.import` declare `"atlasApi": "^1.3"`;
+  packages with a page `description` or that use `atlas.page` declare `"atlasApi": "^1.4"`.
 - Archive entries live under `ui/` or `assets/`; no links, at most 500 files, 5 MB per file, 20 MB in total.
 
 ## Development

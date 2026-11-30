@@ -6,8 +6,9 @@
 		…
 	</Page>
 
-	For extension pages with `layout: 'fullscreen'`; a normal extension page already gets the
-	manifest's title from Atlas (use `show_title={false}` to keep only description and actions).
+	For extension pages with `layout: 'fullscreen'`. A normal extension page already gets a header
+	from Atlas: the manifest's `title` and `description`, changed with `atlas.page.setTitle()` and
+	`setDescription()`, with buttons appended to `atlas.page.actionsSlot()` (atlasApi 1.4).
 -->
 <script lang="ts" module>
 	import type { Snippet } from 'svelte';

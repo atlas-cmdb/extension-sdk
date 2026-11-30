@@ -126,7 +126,7 @@ export const netHostsOf = (scopes: readonly string[]) =>
  */
 
 /** Extension API version this Atlas build implements; manifests declare a range (`atlasApi`). */
-export const ATLAS_EXTENSION_API = '1.3.0';
+export const ATLAS_EXTENSION_API = '1.4.0';
 
 const id = z
 	.string()
@@ -295,6 +295,8 @@ const contributes = z
 				z.object({
 					path: pagePath,
 					title: name,
+					/** under the title in the page header; the page can change it (`atlas.page`) */
+					description: z.string().min(1).max(200).optional(),
 					element,
 					load: fnName.optional(),
 					/** `fullscreen`: the page fills the window next to the sidebar (no page padding) */

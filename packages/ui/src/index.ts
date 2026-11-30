@@ -26,6 +26,19 @@ export type AtlasContext = {
 	toast(message: string, variant?: 'success' | 'info' | 'warning' | 'danger'): void;
 	openAsset(assetId: string): Promise<void>;
 	confirm(message: string): Promise<boolean>;
+	/**
+	 * Atlas 1.4+ (`atlasApi` ^1.4): the header Atlas draws above a page, with the manifest's
+	 * `title` and `description`. Not on full-screen pages; elsewhere the setters do nothing and
+	 * `actionsSlot()` is null.
+	 */
+	page?: {
+		/** Replace the manifest title, e.g. with a record's name; `null` restores it. */
+		setTitle(title: string | null): void;
+		/** Replace the manifest description; `null` restores it. */
+		setDescription(description: string | null): void;
+		/** Element on the right of the header: append the page's buttons to it. */
+		actionsSlot(): HTMLElement | null;
+	};
 	theme: { mode: 'light' | 'dark' };
 };
 
