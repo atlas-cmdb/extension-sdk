@@ -3,7 +3,7 @@
 
 	<Input type="text" label="Name" name="asset.name" required />
 	<Input type="select" label="Rack" options={racks} placeholder="Select a rack" bind:value={rack} />
-	<Input type="checkbox" label="Mark as DCIM asset" bind:value={enabled} />
+	<Input type="checkbox" label="Enabled" bind:value={enabled} />
 	<Input type="textarea" rows={3} label="Description" name="asset.description" />
 	<Input type="file" accept="image/*" name="logo" description="PNG or SVG, max 10 MB" />
 	<Input type="hidden" name="asset.id" value={id} />
