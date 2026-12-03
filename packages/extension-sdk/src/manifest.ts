@@ -126,7 +126,7 @@ export const netHostsOf = (scopes: readonly string[]) =>
  */
 
 /** Extension API version this Atlas build implements; manifests declare a range (`atlasApi`). */
-export const ATLAS_EXTENSION_API = '1.4.0';
+export const ATLAS_EXTENSION_API = '1.5.0';
 
 const id = z
 	.string()

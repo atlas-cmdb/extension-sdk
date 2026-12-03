@@ -64,6 +64,8 @@ export type Member = {
 };
 
 const FINISHED: AgentJobStatus[] = ['succeeded', 'failed', 'cancelled', 'expired'];
+/** Records per `PUT records/<collection>/keys` (Atlas accepts at most 500). */
+const RECORD_BATCH = 500;
 const sleep = (ms: number, signal?: AbortSignal) =>
 	new Promise<void>((resolve, reject) => {
 		const timer = setTimeout(resolve, ms);
@@ -299,6 +301,21 @@ export class AtlasClient {
 			replace: (id: string, data: T) => this.put<ExtensionRecord<T>>(`${base}/${encodeURIComponent(id)}`, { data }),
 			put: (key: string, data: T) =>
 				this.put<ExtensionRecord<T>>(`${base}/keys/${encodeURIComponent(key)}`, { data }),
+			/**
+			 * Create or replace many records by key: one request per 500, each in one transaction,
+			 * so a large write stays within the API's rate limit.
+			 */
+			putMany: async (records: { key: string; data: T }[]) => {
+				const total = { created: 0, updated: 0 };
+				for (let start = 0; start < records.length; start += RECORD_BATCH) {
+					const done = await this.put<{ created: number; updated: number }>(`${base}/keys`, {
+						records: records.slice(start, start + RECORD_BATCH)
+					});
+					total.created += done.created;
+					total.updated += done.updated;
+				}
+				return total;
+			},
 			delete: (id: string) => this.delete<void>(`${base}/${encodeURIComponent(id)}`)
 		};
 	}
