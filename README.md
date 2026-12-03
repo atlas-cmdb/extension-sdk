@@ -101,8 +101,8 @@ createExtension({
 
 Each call gets `ctx.organization`, `ctx.user` (the person using the UI), `ctx.settings`,
 `ctx.api` (Atlas API with a token scoped to this organisation, the approved scopes and the
-user's role), `ctx.api.records(collection)` (your own record store), `ctx.api.members()`
-(with `member:read`), `ctx.atlasUrl` (for links into Atlas) and `ctx.fetch` (HTTP(S) to hosts
+user's role), `ctx.api.records(collection)` (your own record store; `putMany` writes many
+records by key, 500 per request), `ctx.api.members()` (with `member:read`), `ctx.atlasUrl` (for links into Atlas) and `ctx.fetch` (HTTP(S) to hosts
 granted with `net:host:` scopes). The UI calls it with `atlas.api.call('summary')`; a page's
 `load` function feeds the element's `data`.
 
