@@ -41,6 +41,8 @@
 	.search-box {
 		display: flex;
 		flex: 1;
+		/* the theme stacks a label's content */
+		flex-direction: row;
 		align-items: center;
 		gap: 0.4rem;
 		box-sizing: border-box;

@@ -1,6 +1,6 @@
 {
 	"name": "@atlas-cmdb/ui",
-	"version": "0.4.0",
+	"version": "0.5.0",
 	"description": "Theme, types and Svelte 5 components for Atlas CMDB extension UIs",
 	"license": "MIT",
 	"type": "module",

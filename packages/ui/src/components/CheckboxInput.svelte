@@ -49,6 +49,7 @@
 		--_border: var(--atlas-color-border, var(--color-border-primary, #d1d9e0));
 		position: relative;
 		display: inline-flex;
+		flex-direction: row;
 		align-items: center;
 		min-width: 0;
 		margin: 0;
