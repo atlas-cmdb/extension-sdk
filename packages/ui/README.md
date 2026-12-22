@@ -83,13 +83,15 @@ every page; on a local preview page, or in a shadow root, import `@atlas-cmdb/ui
 | `FieldShell` | `name`, `type`, `label`, `description`, `descriptionAsTooltip`, `info`, `for`, `required`, `readonly`, `wrapperStyle`, `block`; *children*. Inner controls with class `form-control` get the input look |
 | `CheckboxInput` | `variant` (slider, checkbox), `bind:value`, `name` (posts `true`/`false`), `disabled`, `onchange`; *children* (label) |
 | `SelectInput`, `TextareaInput`, `FileInput` | the controls behind `Input` (`options`/`placeholder`/`multiple`; `rows`/`autoscale`/`minRows`; `accept`/`multiple`/`onupload`/`showUploadList`) |
-| `SearchBox` | `bind:value`, `placeholder`, `icon`, `aria-label`, `name`; CSS `--max-width` |
+| `SearchBox` | `bind:value`, `size` (sm for toolbars, lg for the search bar above a list), `placeholder`, `icon`, `aria-label`, `name`; CSS `--max-width` |
 | `Flexbox` | `justify`, `align`, `direction`, `wrap`, `gap`, `columnGap`, `rowGap`, `fit`, `inline`, `type`, `bind:element`, any attribute |
 | `Section` | `title`, `description` (text or snippet), `collapsible`, `bind:show`, `padding`, `fit`, `breakpoints`, `type`, `id`, `class`, `style`; *headerPrefix*, *headerSuffix({ show })* |
 | `Card` | `title`, `description`, `topTitle`, `size`, `variant`, `color`, `fit`, `href`, `onclick`, `onHeaderClick`, `headerStyle`, `bind:cardElement`, `class`, `style`; *prefix*, *header* (beside the title) |
 | `Page` | `title`, `description`, `show_title`, `fit`; *prefix*, *suffix* (actions) |
 | `Row` / `Col` | Row: `gutters`, `fit`; Col: `xs` `sm` `md` `lg` `xl` `xxl` (1–12, `auto`, `none`), `fit` |
 | `Table` / `Item` | Table: `columns`, `rows`, `style`, `wrapperStyle`; *head* (header cells). Item: `type` (row, header, data, none), `data`, `onclick(event, data)`, `colspan` |
+| `StatusBadge` | `label` or *children*, `variant` (default, primary, secondary, info, success, warning, danger), `size` (xs, sm, md), `icon`, `dot`, `title`, `class` |
+| `EmptyState` | `title`, `description` (text or snippet), `icon`, `compact`, `class`; *actions* |
 | `Tabs` | `tabs` (`{ value, label, count? }` or `{ href, label, exact? }`), `bind:selected`, `onchange`, `variant` (pill, underline), `aria-label`, `class` |
 | `Progress` | `value`, `max`, `type` (bar, steps, circle), `stepCount`, `barHeight`, `progressColor`; CSS `--bar`, `--bg` |
 | `Markdown` | `value` (GitHub-flavoured Markdown, sanitised with DOMPurify) |

@@ -219,6 +219,16 @@
 		accent-color: var(--atlas-color-primary);
 	}
 
+	/* The search bar above a list. An input takes no pseudo-elements, so the icon is a
+	   background; its grey reads on the light and the dark surface. */
+	input[type='search'] {
+		padding: 0.7rem 1rem 0.7rem 2.5rem;
+		border-radius: 1.5rem;
+		background: var(--atlas-color-surface-raised)
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%23868e96'%3E%3Cpath d='M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001q.044.06.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1 1 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0'/%3E%3C/svg%3E")
+			no-repeat 1rem center / 0.9rem;
+	}
+
 	label {
 		display: flex;
 		flex-direction: column;
@@ -234,22 +244,28 @@
 
 	th,
 	td {
-		padding: var(--atlas-space-sm) 0.6rem;
-		border-bottom: 1px solid var(--atlas-color-border);
+		padding: 0.7rem 0.75rem;
+		border-bottom: 1px solid color-mix(in srgb, var(--atlas-color-border) 60%, transparent);
 		text-align: left;
-		vertical-align: top;
+		vertical-align: middle;
+	}
+
+	tbody:last-child tr:last-child td {
+		border-bottom: 0;
 	}
 
 	th {
+		border-bottom-color: var(--atlas-color-border);
 		font-weight: 600;
-		color: var(--atlas-color-text-muted);
-		font-size: var(--atlas-font-size-sm);
-		text-transform: uppercase;
-		letter-spacing: 0.03em;
+		white-space: nowrap;
+	}
+
+	tbody tr {
+		transition: background-color 0.12s ease;
 	}
 
 	tbody tr:hover {
-		background: color-mix(in srgb, var(--atlas-color-surface-sunken) 60%, transparent);
+		background: var(--atlas-color-surface-sunken);
 	}
 
 	/* Utility classes */
@@ -257,7 +273,7 @@
 		padding: var(--atlas-space-md);
 		border: 1px solid var(--atlas-color-border);
 		border-radius: var(--atlas-radius-lg);
-		background: var(--atlas-color-surface);
+		background: color-mix(in srgb, var(--atlas-color-surface-raised) 96%, transparent);
 	}
 
 	.atlas-stack {
@@ -288,10 +304,14 @@
 	.atlas-badge {
 		display: inline-flex;
 		align-items: center;
-		padding: 0.1rem 0.5rem;
+		padding: 0.25rem 0.6rem;
+		border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
 		border-radius: 50vw;
-		font-size: var(--atlas-font-size-sm);
-		background: var(--atlas-color-surface-sunken);
+		font-size: 0.72rem;
+		font-weight: 600;
+		line-height: 1.2;
+		white-space: nowrap;
+		background: color-mix(in srgb, currentColor 10%, transparent);
 		color: var(--atlas-color-text-muted);
 	}
 }
