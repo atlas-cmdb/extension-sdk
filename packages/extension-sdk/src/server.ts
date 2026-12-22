@@ -10,6 +10,7 @@ import {
 import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { AtlasClient } from './client.js';
+import { isDataEventType, type DataEventType } from './manifest.js';
 
 export {
 	AtlasApiError,
@@ -17,8 +18,15 @@ export {
 	type AgentJob,
 	type AgentJobInput,
 	type AgentJobStatus,
+	type ChangeOp,
 	type ExtensionRecord,
-	type Member
+	type Finding,
+	type Member,
+	type Notice,
+	type PackageAsset,
+	type PackageData,
+	type ReconcileItem,
+	type ReconcileResult
 } from './client.js';
 
 /**
@@ -27,7 +35,7 @@ export {
  *   GET  /healthz          liveness
  *   GET  /manifest         the packaged atlas-extension.json
  *   POST /invoke/:fn       run a declared function (UI calls, page `load`)
- *   POST /hooks/:event     lifecycle: install, upgrade, uninstall (per organisation)
+ *   POST /hooks/:event     lifecycle or committed data event (per organisation)
  *   POST /jobs/:name       a background job (manifest `jobs`), on its schedule or "Run now"
  *
  * Every request from Atlas is signed with Atlas' extension key; unsigned, stale or tampered
@@ -128,9 +136,25 @@ export type LifecycleHooks = {
 	uninstall?: (ctx: LifecycleContext) => unknown | Promise<unknown>;
 };
 
+export type DataHookEvent = {
+	id: string;
+	event: DataEventType;
+	entity_id: string;
+	change_id: string;
+	source: string;
+	field_changes: string[];
+	created_at: string;
+};
+
+export type DataHooks = Partial<
+	Record<DataEventType, (event: DataHookEvent, ctx: LifecycleContext) => unknown | Promise<unknown>>
+>;
+
 export type ExtensionDefinition = {
 	functions?: Record<string, ExtensionFunction>;
 	lifecycle?: LifecycleHooks;
+	/** Committed data hooks declared in the manifest, with at-least-once delivery. */
+	hooks?: DataHooks;
 	/** background jobs, by the names in the manifest's `jobs` */
 	jobs?: Record<string, ExtensionJob>;
 	/** path of the manifest served at /manifest (default: ./atlas-extension.json) */
@@ -336,7 +360,8 @@ export function createExtension(definition: ExtensionDefinition) {
 				apiUrl: payload.apiUrl,
 				token: payload.token,
 				organizationId: payload.organization.id,
-				signal: controller.signal
+				signal: controller.signal,
+				patient: !!job
 			}),
 			fetch: egressFetch(payload, controller.signal),
 			atlasUrl: (payload.atlasUrl ?? '').replace(/\/$/, ''),
@@ -368,14 +393,24 @@ export function createExtension(definition: ExtensionDefinition) {
 				}
 			}
 			if (hook) {
-				const event = decodeURIComponent(hook[1]!) as (typeof LIFECYCLE_EVENTS)[number];
-				if (!LIFECYCLE_EVENTS.includes(event)) return send(response, 404, { error: `unknown hook ${event}` });
+				const event = decodeURIComponent(hook[1]!);
 				const { user: _user, ...hookCtx } = ctx;
+				if (isDataEventType(event)) {
+					const run = definition.hooks?.[event];
+					if (!run) return send(response, 404, { error: `unknown hook ${event}` });
+					const input = payload.input as DataHookEvent | undefined;
+					if (!input || input.event !== event || typeof input.id !== 'string')
+						return send(response, 400, { error: 'invalid data hook input' });
+					await run(input, hookCtx);
+					return send(response, 200, { result: null });
+				}
+				const lifecycle = event as (typeof LIFECYCLE_EVENTS)[number];
+				if (!LIFECYCLE_EVENTS.includes(lifecycle)) return send(response, 404, { error: `unknown hook ${event}` });
 				const input = (payload.input ?? {}) as { from?: string | null; to?: string };
 				const hooks = definition.lifecycle ?? {};
-				if (event === 'upgrade')
+				if (lifecycle === 'upgrade')
 					await hooks.upgrade?.(hookCtx, { from: input.from ?? '0.0.0', to: input.to ?? '' });
-				else await hooks[event]?.(hookCtx);
+				else await hooks[lifecycle]?.(hookCtx);
 				return send(response, 200, { result: null });
 			}
 			const name = decodeURIComponent(invoke![1]!);

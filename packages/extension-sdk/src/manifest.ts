@@ -1,5 +1,24 @@
 import { z } from 'zod';
 
+/** The committed data events and the grant required to receive them. */
+export const DATA_EVENT_SCOPES = {
+	'asset.created': 'asset:read',
+	'asset.updated': 'asset:read',
+	'asset.deleted': 'asset:read',
+	'asset.state_changed': 'asset:read',
+	'relation.created': 'relation:read',
+	'relation.updated': 'relation:read',
+	'relation.deleted': 'relation:read',
+	'calendar.window_changed': 'calendar:read'
+} as const;
+
+export type DataEventType = keyof typeof DATA_EVENT_SCOPES;
+export const DATA_EVENT_TYPES = Object.keys(DATA_EVENT_SCOPES) as DataEventType[];
+
+export function isDataEventType(value: string): value is DataEventType {
+	return Object.hasOwn(DATA_EVENT_SCOPES, value);
+}
+
 /** Widget sizes on the organisation home page. */
 export const WIDGET_SIZES = ['1x1', '2x1', '2x2'] as const;
 
@@ -13,20 +32,24 @@ export const ORGANIZATION_PERMISSIONS = [
 ] as const;
 
 /**
- * Core API scopes an external extension may request in v1. Calendar and file scopes are left
- * out until extension principals can own calendar events and files.
+ * Core API scopes an external extension may request in v1. Calendar access is read-only.
  */
 export const EXTENSION_CORE_SCOPES = [
 	'organization:read',
 	'category:read',
 	'asset:read',
+	'assets:read:all',
+	'calendar:read',
 	'asset:write',
+	'assets:reconcile',
 	'relation:read',
 	'relation:write',
 	'note:read',
 	'note:write',
 	'history:read',
-	'member:read'
+	'member:read',
+	'finding:write',
+	'notice:send'
 ] as const;
 
 /** `net:host:<host>:<port>`: a host the extension's container may reach through the egress proxy. */
@@ -92,13 +115,18 @@ const SCOPE_LABELS: Record<(typeof EXTENSION_CORE_SCOPES)[number], string> = {
 	'organization:read': 'Read the organisation profile',
 	'category:read': 'Read categories and their fields',
 	'asset:read': 'Read assets',
+	'assets:read:all': 'Read assets at every data classification',
+	'calendar:read': 'Read organisation calendar events',
 	'asset:write': 'Create and change assets',
+	'assets:reconcile': 'Match and update assets from discovery',
 	'relation:read': 'Read asset relations',
 	'relation:write': 'Create and remove asset relations',
 	'note:read': 'Read notes',
 	'note:write': 'Create and change notes',
 	'history:read': 'Read asset history',
-	'member:read': 'Read the names and e-mail addresses of organisation members'
+	'member:read': 'Read the names and e-mail addresses of organisation members',
+	'finding:write': 'Report data quality findings on assets',
+	'notice:send': 'Send notifications to organisation members'
 };
 
 /** Human-readable description of a scope, for consent screens. */
@@ -126,7 +154,7 @@ export const netHostsOf = (scopes: readonly string[]) =>
  */
 
 /** Extension API version this Atlas build implements; manifests declare a range (`atlasApi`). */
-export const ATLAS_EXTENSION_API = '1.5.0';
+export const ATLAS_EXTENSION_API = '1.6.0';
 
 const id = z
 	.string()
@@ -160,6 +188,8 @@ export const PACKAGE_FIELD_TYPES = [
 	'url',
 	'email',
 	'color',
+	/** a list of short texts */
+	'tags',
 	'json'
 ] as const;
 
@@ -177,6 +207,7 @@ const packageField = z
 			.array(z.object({ value: z.string().max(100), label: z.string().max(100) }))
 			.max(200)
 			.optional(),
+		/** several options at once; for `select` only, `tags` always holds several */
 		multiple: z.boolean().optional(),
 		min: z.number().optional(),
 		max: z.number().optional(),
@@ -415,6 +446,7 @@ export const extensionManifestSchema = z
 			.array(z.enum(['install', 'upgrade', 'uninstall']))
 			.max(3)
 			.default([]),
+		hooks: z.array(z.enum(DATA_EVENT_TYPES)).max(DATA_EVENT_TYPES.length).default([]),
 		/**
 		 * `per-organization`: one container per organisation instead of one shared by all, for
 		 * server parts that keep tenant data in memory (docs/extension-framework.md, "Containers").
@@ -524,8 +556,13 @@ export function checkManifest(
 			errors.push(`contributes.widgets: defaultSize of "${widget.id}" is not in sizes`);
 	if (functions.size > 0 && !manifest.image)
 		errors.push('image: required when the package declares functions');
-	if (manifest.lifecycle.length > 0 && !manifest.image)
-		errors.push('image: required when the package declares lifecycle hooks');
+	if ((manifest.lifecycle.length > 0 || manifest.hooks.length > 0) && !manifest.image)
+		errors.push('image: required when the package declares hooks');
+	if (new Set(manifest.hooks).size !== manifest.hooks.length) errors.push('hooks: duplicate hook');
+	for (const hook of manifest.hooks) {
+		const required = DATA_EVENT_SCOPES[hook];
+		if (!manifest.scopes.includes(required)) errors.push(`hooks: ${hook} requires ${required}`);
+	}
 	if (manifest.runtime.isolation === 'per-organization' && !manifest.image)
 		errors.push('image: required with runtime.isolation per-organization');
 	if (new Set(manifest.lifecycle).size !== manifest.lifecycle.length)

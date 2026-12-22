@@ -72,18 +72,94 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 		signal?.addEventListener('abort', () => (clearTimeout(timer), reject(signal.reason)), { once: true });
 	});
 
+/** Critical data columns of an asset; `null` clears one. */
+export type CriticalData = {
+	lifecycle?: string | null;
+	criticality?: string | null;
+	environment?: string | null;
+	data_classification?: string | null;
+	owner_user_id?: string | null;
+	owner_team_id?: string | null;
+};
+
 export type ChangeOp =
-	| { op: 'asset.create'; ref: string; name: string; category_id: string; state?: string; icon?: string; description?: string; values?: Record<string, unknown> }
-	| { op: 'asset.update'; asset: string; name?: string; state?: string; icon?: string; description?: string; category_id?: string; values?: Record<string, unknown> }
+	| ({ op: 'asset.create'; ref: string; name: string; category_id: string; state?: string; icon?: string; description?: string; values?: Record<string, unknown> } & CriticalData)
+	| ({ op: 'asset.update'; asset: string; name?: string; state?: string; icon?: string; description?: string; category_id?: string; values?: Record<string, unknown> } & CriticalData)
 	| { op: 'asset.delete'; asset: string }
 	| { op: 'expect'; asset: string; revision: number }
 	| { op: 'relation.put'; source: string; target: string; type: string; key?: string; properties?: Record<string, unknown> }
-	| { op: 'relation.delete'; source: string; type: string; key?: string }
+	| { op: 'relation.delete'; source: string; type: string; key?: string; target?: string }
 	| { op: 'group.put'; source: string; type: string; label: string; min_healthy?: number; members: { target?: string; key?: string }[] }
 	| { op: 'group.delete'; source: string; type: string; label: string };
 
 export type ChangeRequest = { label?: string; reason?: string; reverts?: string; ops: ChangeOp[] };
 export type ChangeResult = { change_id: string; refs: Record<string, string>; revisions: Record<string, number> };
+
+export type ReconcileItem = {
+	external_id?: string;
+	category: string;
+	identifiers?: Record<string, string | number | boolean>;
+	name?: string;
+	create_name?: string;
+	description?: string | null;
+	state?: string;
+	data?: Record<string, unknown>;
+	critical?: Record<string, unknown>;
+};
+
+export type ReconcileResult = {
+	change_id: string;
+	items: (
+		| { status: 'ambiguous' }
+		/** removed in Atlas while the source still reports it; it stays removed */
+		| { status: 'deleted'; asset_id: string }
+		| { status: 'created' | 'updated' | 'unchanged'; asset_id: string; name: string; skipped_fields?: string[] }
+	)[];
+};
+
+export type Finding = { asset_id: string; key: string; message: string };
+export type Notice = {
+	key: string;
+	title: string;
+	asset_id?: string;
+	/** a page of the extension to open, such as `contracts` */
+	path?: string;
+	user_ids?: string[];
+	/** also the owner of `asset_id` and the members of its owner team */
+	owners?: boolean;
+};
+
+export type AssetComparison = {
+	op: 'eq' | 'ne' | 'in' | 'lt' | 'lte' | 'gt' | 'gte' | 'between' | 'contains' | 'empty';
+	value?: string | number | boolean | (string | number | boolean)[];
+};
+export type AssetFilter =
+	| { and: AssetFilter[] }
+	| { or: AssetFilter[] }
+	| { not: AssetFilter }
+	| ({ column: string } & AssetComparison)
+	| ({ field: string } & AssetComparison)
+	| { within: string }
+	| { relation: string; direction?: 'out' | 'in' | 'any'; to?: AssetFilter }
+	| { tag: string }
+	| { finding: string }
+	| { changed_since: string }
+	| { changed_within_days: number };
+export type SavedView = {
+	id: string;
+	name: string;
+	description: string | null;
+	visibility: 'PERSONAL' | 'TEAM' | 'ORGANIZATION';
+	definition: { filter?: AssetFilter; columns: string[]; sort: AssetQuery['sort'] };
+};
+export type AssetQuery = {
+	filter?: AssetFilter;
+	sort?: { by: 'updated_at' | 'created_at' | 'name'; direction?: 'asc' | 'desc' };
+	limit?: number;
+	cursor?: string;
+	count?: boolean;
+	include_deleted?: boolean;
+};
 
 export type PackageQuery = {
 	ids?: string[];
@@ -123,34 +199,55 @@ export type PackageData = {
 	assets: PackageAsset[];
 	relations: PackageRelation[];
 	groups: PackageGroup[];
+	/** `path` holds the ids of the category's ancestors and of itself */
 	categories: Record<string, { id: string; name: string; path: string[] }>;
+	/** categories the package is switched on for; their subcategories follow */
+	switched_on: { id: string; name: string; path: string[]; names: string[] }[];
 };
 
 export class AtlasClient {
 	readonly #base: string;
 	readonly #token: string;
 	readonly #signal?: AbortSignal;
+	readonly #patient: boolean;
 
-	constructor(options: { apiUrl: string; token: string; organizationId: string; signal?: AbortSignal }) {
+	constructor(options: {
+		apiUrl: string;
+		token: string;
+		organizationId: string;
+		signal?: AbortSignal;
+		/** wait and try again when Atlas answers that the rate limit is reached (background jobs) */
+		patient?: boolean;
+	}) {
 		this.#base = `${options.apiUrl.replace(/\/$/, '')}/organizations/${encodeURIComponent(options.organizationId)}/`;
 		this.#token = options.token;
 		this.#signal = options.signal;
+		this.#patient = options.patient ?? false;
 	}
 
 	async request<T = unknown>(method: string, path: string, options: { query?: Query; body?: unknown } = {}): Promise<T> {
 		const url = new URL(path.replace(/^\/+/, ''), this.#base);
 		for (const [name, value] of Object.entries(options.query ?? {}))
 			if (value !== undefined && value !== null) url.searchParams.set(name, String(value));
-		const response = await fetch(url, {
-			method,
-			headers: {
-				authorization: `Bearer ${this.#token}`,
-				accept: 'application/json',
-				...(options.body !== undefined ? { 'content-type': 'application/json' } : {})
-			},
-			body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-			signal: this.#signal
-		});
+		const send = () =>
+			fetch(url, {
+				method,
+				headers: {
+					authorization: `Bearer ${this.#token}`,
+					accept: 'application/json',
+					...(options.body !== undefined ? { 'content-type': 'application/json' } : {})
+				},
+				body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+				signal: this.#signal
+			});
+		let response = await send();
+		for (let attempt = 0; this.#patient && response.status === 429 && attempt < 30; attempt++) {
+			await response.body?.cancel();
+			// a limit refuses the request before anything happens, so sending it again is safe
+			const seconds = Number(response.headers.get('retry-after') ?? 5);
+			await sleep((Number.isFinite(seconds) ? Math.min(Math.max(seconds, 0), 60) : 5) * 1000, this.#signal);
+			response = await send();
+		}
 		if (response.status === 204) return undefined as T;
 		const text = await response.text();
 		const json = text ? JSON.parse(text) : undefined;
@@ -173,6 +270,33 @@ export class AtlasClient {
 	}
 	delete<T = unknown>(path: string) {
 		return this.request<T>('DELETE', path);
+	}
+
+	/** Saved views (scope `asset:read`). Without a user, only those shared with the organisation. */
+	get views() {
+		return {
+			list: async () => (await this.get<{ data: SavedView[] }>('views')).data,
+			/** The assets a view shows now, one page at a time. */
+			assets: <T = Record<string, unknown>>(
+				id: string,
+				paging: { limit?: number; cursor?: string } = {}
+			) =>
+				this.get<{ data: T[]; next_cursor: string | null }>(
+					`views/${encodeURIComponent(id)}/assets`,
+					paging
+				)
+		};
+	}
+
+	get assets() {
+		return {
+			/** Assets that match a filter (scope `asset:read`; relation filters also `relation:read`). */
+			query: <T = Record<string, unknown>>(query: AssetQuery) =>
+				this.post<{ data: T[]; next_cursor: string | null; total?: number }>('assets/query', query),
+			/** Match observations to assets in one change set (scope `assets:reconcile`). */
+			reconcile: (items: ReconcileItem[], source?: { agent_job_id: string }) =>
+				this.post<ReconcileResult>('assets/reconcile', { items, source })
+		};
 	}
 
 	/**
@@ -283,6 +407,26 @@ export class AtlasClient {
 	/** Members of the organisation (scope `member:read`). */
 	async members(): Promise<Member[]> {
 		return (await this.get<{ data: Member[] }>('members')).data;
+	}
+
+	/**
+	 * Data quality findings of this extension, for background jobs (scope `finding:write`).
+	 * `replace` takes everything that is wrong now: what it no longer names is removed, and what
+	 * stays keeps its age and dismissal. At most 5000.
+	 */
+	get findings() {
+		return {
+			replace: (findings: Finding[]) =>
+				this.put<{ created: number; removed: number; kept: number }>('extension/findings', { findings })
+		};
+	}
+
+	/**
+	 * Notify members, from a background job (scope `notice:send`). Each `key` reaches a member
+	 * once, so a daily job can send the same notice again. Answers how many got it now.
+	 */
+	async notify(notice: Notice): Promise<number> {
+		return (await this.post<{ delivered: number }>('extension/notices', notice)).delivered;
 	}
 
 	/** The extension's own record store (collections declared in `storage.collections`). */

@@ -186,6 +186,24 @@
 				]
 			}
 		},
+		"hooks": {
+			"default": [],
+			"maxItems": 8,
+			"type": "array",
+			"items": {
+				"type": "string",
+				"enum": [
+					"asset.created",
+					"asset.updated",
+					"asset.deleted",
+					"asset.state_changed",
+					"relation.created",
+					"relation.updated",
+					"relation.deleted",
+					"calendar.window_changed"
+				]
+			}
+		},
 		"runtime": {
 			"default": {
 				"isolation": "shared"
@@ -302,6 +320,7 @@
 							"url",
 							"email",
 							"color",
+							"tags",
 							"json"
 						]
 					},

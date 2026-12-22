@@ -49,3 +49,36 @@ describe('ctx.api.records(...).putMany', () => {
 		expect(batches).toEqual([]);
 	});
 });
+
+describe('ctx.api.findings and ctx.api.notify', () => {
+	it('sends them where Atlas expects them', async () => {
+		const seen: { method: string; url: string; body: unknown }[] = [];
+		const server = createServer(async (req, res) => {
+			let raw = '';
+			for await (const chunk of req) raw += chunk;
+			seen.push({ method: req.method!, url: req.url!, body: JSON.parse(raw) });
+			res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ delivered: 2 }));
+		});
+		await new Promise<void>((resolve) => server.listen(0, resolve));
+		const atlas = new AtlasClient({
+			apiUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`,
+			token: 'atlasx_test',
+			organizationId: 'org-a'
+		});
+		await atlas.findings.replace([{ asset_id: 'a', key: 'warranty', message: 'Ended' }]);
+		expect(await atlas.notify({ key: 'k', title: 'Hello', user_ids: ['u'] })).toBe(2);
+		server.close();
+		expect(seen).toEqual([
+			{
+				method: 'PUT',
+				url: '/api/v1/organizations/org-a/extension/findings',
+				body: { findings: [{ asset_id: 'a', key: 'warranty', message: 'Ended' }] }
+			},
+			{
+				method: 'POST',
+				url: '/api/v1/organizations/org-a/extension/notices',
+				body: { key: 'k', title: 'Hello', user_ids: ['u'] }
+			}
+		]);
+	});
+});

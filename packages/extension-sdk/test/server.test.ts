@@ -41,6 +41,10 @@ beforeAll(async () => {
 					if (versions.to === '9.9.9') throw new ExtensionError(409, 'cannot migrate');
 					hooks.push(['upgrade', versions]);
 				}
+			},
+			hooks: {
+				'asset.deleted': (event, ctx) =>
+					void hooks.push([event.id, event.entity_id, ctx.organization.id, 'user' in ctx])
 			}
 		}).handler
 	);
@@ -81,6 +85,20 @@ describe('lifecycle hooks', () => {
 		]);
 		// declared nowhere in the definition: nothing to do, still fine
 		expect((await hook('uninstall', { event: 'uninstall' })).status).toBe(200);
+	});
+
+	it('dispatches signed committed data events using the extension principal', async () => {
+		const event = {
+			id: 'event-1',
+			event: 'asset.deleted',
+			entity_id: 'server-1',
+			change_id: 'change-1',
+			source: 'UI',
+			field_changes: [],
+			created_at: '2026-12-21T11:00:00Z'
+		};
+		expect((await hook('asset.deleted', event)).status).toBe(200);
+		expect(hooks.at(-1)).toEqual(['event-1', 'server-1', 'org-a', false]);
 	});
 
 	it('reports a failing hook, refuses unknown events and bad signatures', async () => {
