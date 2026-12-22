@@ -377,9 +377,36 @@
 		outline-offset: 2px;
 	}
 
+	/* The body scrolls between the header and the footer. It reaches the box's edges and the
+	   lines above and below, so nothing is cut off beside them. */
 	.modal-body {
 		flex: 1 1 auto;
 		min-height: 0;
+		margin-inline: calc(-1 * var(--atlas-space-md, 1rem));
+		padding-inline: var(--atlas-space-md, 1rem);
+		overflow: auto;
+		scrollbar-width: thin;
+	}
+
+	.modal-header + .modal-body {
+		margin-top: calc(-1 * var(--atlas-space-md, 1rem));
+		padding-top: var(--atlas-space-md, 1rem);
+	}
+
+	.modal-body:not(:last-child) {
+		margin-bottom: calc(-1 * var(--atlas-space-md, 1rem));
+		padding-bottom: var(--atlas-space-md, 1rem);
+	}
+
+	.no-padding .modal-body,
+	.unstyled .modal-body {
+		margin: 0;
+		padding: 0;
+	}
+
+	.modal-header,
+	.modal-footer {
+		flex: none;
 	}
 
 	.modal-footer {

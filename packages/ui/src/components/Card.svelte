@@ -127,6 +127,8 @@
 		padding: var(--card-padding, 1.5rem);
 		border: var(--border, 1px solid var(--_border));
 		border-radius: var(--card-border-radius, var(--atlas-radius-lg, 0.75rem));
+		/* what a sticky table header inside paints behind itself */
+		--card-bg: var(--_bg);
 		background: var(--bg, color-mix(in srgb, var(--_bg) 96%, transparent));
 		color: var(--text, var(--atlas-color-text, var(--color-text-primary, #1f2328)));
 		text-decoration: none;

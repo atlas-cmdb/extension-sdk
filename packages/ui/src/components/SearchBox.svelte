@@ -1,15 +1,17 @@
 <!--
-	A compact search field with an icon: `<SearchBox bind:value={query} placeholder="Find rack…" aria-label="Find rack" />`.
-	`--max-width` caps its width (360px).
+	A search field with an icon: `<SearchBox bind:value={query} placeholder="Find rack…" aria-label="Find rack" />`.
+	Compact by default, for toolbars; `size="lg"` is the full-width search bar above a list, as on
+	Atlas' own pages. `--max-width` caps its width (360px; none for `lg`).
 -->
 <script lang="ts" module>
 	import type { HTMLInputAttributes } from 'svelte/elements';
 	import type { IconName } from './Icon.svelte';
 
-	export type SearchBoxProps = Omit<HTMLInputAttributes, 'value' | 'type'> & {
+	export type SearchBoxProps = Omit<HTMLInputAttributes, 'value' | 'type' | 'size'> & {
 		value?: string;
 		icon?: IconName;
 		type?: 'search' | 'text';
+		size?: 'sm' | 'lg';
 		element?: HTMLInputElement;
 	};
 </script>
@@ -23,13 +25,14 @@
 		placeholder = 'Search...',
 		icon = 'search',
 		type = 'search',
+		size = 'sm',
 		element = $bindable(),
 		class: className,
 		...rest
 	}: SearchBoxProps = $props();
 </script>
 
-<label class={['search-box', className]}>
+<label class={['search-box', size, className]}>
 	<Icon {icon} />
 	<input bind:this={element} bind:value {type} {placeholder} {...rest} />
 </label>
@@ -60,6 +63,22 @@
 			var(--atlas-color-primary, var(--color-primary, #2f6feb)) 50%,
 			var(--atlas-color-border, var(--color-border-primary, #d1d9e0))
 		);
+	}
+
+	.search-box.lg {
+		flex: none;
+		gap: 0.75rem;
+		width: 100%;
+		max-width: var(--max-width, none);
+		min-height: 3.25rem;
+		padding: 0.5rem 1.25rem;
+		border-radius: 1.6rem;
+		background: color-mix(in srgb, var(--atlas-color-surface-raised, var(--color-background-secondary, #f6f8fa)) 96%, transparent);
+	}
+
+	.search-box.lg input {
+		align-self: stretch;
+		font-size: inherit;
 	}
 
 	input {
