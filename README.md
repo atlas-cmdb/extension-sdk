@@ -224,6 +224,32 @@ Only functions named there can run without a user.
 clients as `<id>_<name>` (dashes become underscores). They run on behalf of the MCP user, like
 UI calls; `input` is the JSON Schema of the arguments (8 KB at most).
 
+### Using other extensions
+
+Atlas 1.7 and later (`"atlasApi": "^1.7"`). Name the extensions yours needs, or uses when they are
+there, with a version range; ask for `extensions:call:<id>` to call the functions they share:
+
+```json
+"scopes": ["extensions:call:redfish"],
+"dependencies": { "redfish": "^1.2" },
+"optionalDependencies": { "zammad": "^1.1" }
+```
+
+```ts
+const system = await ctx.extensions.call('redfish', 'system-for-asset', { asset: id });
+if (ctx.extensions.version('zammad')) {
+	// only when Zammad is enabled in this organisation, in a version that fits
+}
+```
+
+In the UI it is `atlas.extensions.call(…)` and `atlas.extensions.version(…)`.
+
+To let others call a function of yours, mark it in the manifest:
+`{ "name": "system-for-asset", "shared": true }`. Its input and answer are then an API: change
+them only with a new major version. It runs for the user behind the calling extension, with your
+extension's own permissions; without a user (their jobs and hooks) only when it needs no
+`permission` beyond `organization:view`. Calls are at most three deep and never go in a circle.
+
 ### Inbound endpoints
 
 External systems can call an extension through Atlas (its container stays unreachable from

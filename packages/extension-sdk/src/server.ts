@@ -66,6 +66,17 @@ export type FileAnswer = {
 };
 const FILE = Symbol('atlas-file');
 
+export type Extensions = {
+	/** installed version when the extension works in this organisation, else null */
+	version: (extension: string) => string | null;
+	/**
+	 * Call a function the other extension marked `shared` (scope `extensions:call:<id>`), for the
+	 * same user as this call. Without a user (jobs, hooks) only functions every member may use.
+	 * Throws `AtlasApiError` with the other extension's status and message.
+	 */
+	call: <T = unknown>(extension: string, fn: string, input?: unknown) => Promise<T>;
+};
+
 export type FunctionContext = {
 	organization: { id: string };
 	/**
@@ -75,6 +86,8 @@ export type FunctionContext = {
 	user?: { id: string; permissions: string[] };
 	/** the organisation's settings for this extension (`manifest.settings`), secrets included */
 	settings: Record<string, SettingValue>;
+	/** other extensions this one declares (`dependencies`, `optionalDependencies`) */
+	extensions: Extensions;
 	/** Atlas API, authenticated with this invocation's token */
 	api: AtlasClient;
 	/**
@@ -189,6 +202,8 @@ type Payload = {
 	organization: { id: string };
 	user?: { id: string; permissions: string[] };
 	settings: Record<string, SettingValue>;
+	/** declared extensions that work in the organisation: id → version (Atlas 1.7+) */
+	extensions?: Record<string, string>;
 	input: unknown;
 };
 
@@ -352,17 +367,23 @@ export function createExtension(definition: ExtensionDefinition) {
 		response.on('close', () => {
 			if (!response.writableFinished) controller.abort();
 		});
+		const api = new AtlasClient({
+			apiUrl: payload.apiUrl,
+			token: payload.token,
+			organizationId: payload.organization.id,
+			signal: controller.signal,
+			patient: !!job
+		});
+		const versions = new Map(Object.entries(payload.extensions ?? {}));
 		const ctx: FunctionContext = {
 			organization: payload.organization,
 			user: payload.user,
 			settings: payload.settings ?? {},
-			api: new AtlasClient({
-				apiUrl: payload.apiUrl,
-				token: payload.token,
-				organizationId: payload.organization.id,
-				signal: controller.signal,
-				patient: !!job
-			}),
+			extensions: {
+				version: (extension) => versions.get(extension) ?? null,
+				call: (extension, fn, input) => api.callExtension(extension, fn, input)
+			},
+			api,
 			fetch: egressFetch(payload, controller.signal),
 			atlasUrl: (payload.atlasUrl ?? '').replace(/\/$/, ''),
 			file: (file) => ({ [FILE]: true, ...file }),

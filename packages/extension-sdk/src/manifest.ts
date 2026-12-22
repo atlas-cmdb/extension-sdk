@@ -1,3 +1,4 @@
+import semver from 'semver';
 import { z } from 'zod';
 
 /** The committed data events and the grant required to receive them. */
@@ -73,6 +74,19 @@ export function isNetHostScope(value: string): boolean {
 }
 
 /**
+ * `extensions:call:<id>`: the extension may call the shared functions of extension `<id>`,
+ * through Atlas and never with more rights than the user it acts for.
+ */
+const CALL_SCOPE = /^extensions:call:([a-z][a-z0-9]*(?:-[a-z0-9]+)*)$/;
+/** Carried by invocation tokens of extensions with any call scope; guards the call route. */
+export const EXTENSION_CALLS_SCOPE = 'extension:calls';
+
+/** The extension id of an `extensions:call:` scope, or null. */
+export function calledExtensionOf(value: string): string | null {
+	return CALL_SCOPE.exec(value)?.[1] ?? null;
+}
+
+/**
  * Agent actions an extension may request as `agent:<action>` (the Atlas agent's catalog v1,
  * src/lib/server/agents/catalog.ts; a test keeps both lists equal). `agent:credentials` also
  * lets its jobs use the organisation's agent credentials (SNMP communities, BMC logins).
@@ -136,6 +150,8 @@ export function describeScope(scope: string): string {
 	if (setting) return `Connect to the address you enter in the "${setting}" setting`;
 	if (scope === AGENT_CREDENTIALS_SCOPE)
 		return 'Use this organisation’s agent credentials (SNMP, BMC logins) in agent jobs';
+	const called = calledExtensionOf(scope);
+	if (called) return `Use the functions the "${called}" extension shares`;
 	if (isAgentScope(scope))
 		return `Let Atlas agents ${AGENT_LABELS[scope.slice('agent:'.length) as keyof typeof AGENT_LABELS]} in your network, within their policy`;
 	return SCOPE_LABELS[scope as keyof typeof SCOPE_LABELS] ?? scope;
@@ -143,7 +159,12 @@ export function describeScope(scope: string): string {
 
 /** Scopes of a manifest that are core API scopes (the rest are `net:host:` and agent grants). */
 export const coreScopesOf = (scopes: readonly string[]) =>
-	scopes.filter((scope) => !scope.startsWith('net:') && !scope.startsWith('agent:'));
+	scopes.filter(
+		(scope) =>
+			!scope.startsWith('net:') &&
+			!scope.startsWith('agent:') &&
+			calledExtensionOf(scope) === null
+	);
 export const agentScopesOf = (scopes: readonly string[]) => scopes.filter(isAgentScope);
 export const netHostsOf = (scopes: readonly string[]) =>
 	scopes.filter(isNetHostScope).map((scope) => scope.slice('net:host:'.length));
@@ -154,7 +175,7 @@ export const netHostsOf = (scopes: readonly string[]) =>
  */
 
 /** Extension API version this Atlas build implements; manifests declare a range (`atlasApi`). */
-export const ATLAS_EXTENSION_API = '1.6.0';
+export const ATLAS_EXTENSION_API = '1.7.0';
 
 const id = z
 	.string()
@@ -275,9 +296,24 @@ const scope = z
 			(EXTENSION_CORE_SCOPES as readonly string[]).includes(value) ||
 			isNetHostScope(value) ||
 			netSettingOf(value) !== null ||
-			isAgentScope(value),
+			isAgentScope(value) ||
+			calledExtensionOf(value) !== null,
 		{ message: 'unknown or not allowed scope' }
 	);
+
+/** Extension id → semver range. */
+const extensionRanges = z
+	.record(
+		id,
+		z
+			.string()
+			.max(100)
+			.refine((range) => range.trim() !== '' && semver.validRange(range) !== null, {
+				message: 'a version range, e.g. ^1.2'
+			})
+	)
+	.refine((ranges) => Object.keys(ranges).length <= 20, { message: 'at most 20 extensions' })
+	.default({});
 
 const setting = z.object({
 	name: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
@@ -438,7 +474,14 @@ export const extensionManifestSchema = z
 			})
 			.default({ collections: {} }),
 		functions: z
-			.array(z.object({ name: fnName, permission }))
+			.array(
+				z.object({
+					name: fnName,
+					permission,
+					/** other extensions may call it (`extensions.call`); everything else stays private */
+					shared: z.boolean().optional()
+				})
+			)
 			.max(50)
 			.default([]),
 		/** lifecycle hooks the server part handles: install, upgrade, uninstall */
@@ -487,6 +530,13 @@ export const extensionManifestSchema = z
 			)
 			.max(10)
 			.default([]),
+		/**
+		 * Extensions this one needs, id → version range: an organisation can only use it while they
+		 * are enabled there. To call their shared functions, ask for `extensions:call:<id>` as well.
+		 */
+		dependencies: extensionRanges,
+		/** Extensions this one uses when they are there; `extensions.version(id)` tells. */
+		optionalDependencies: extensionRanges,
 		/** fields the package keeps on assets, see `categoryToggle` */
 		fields: z.array(packageField).max(200).default([]),
 		/** relation types the package owns */
@@ -626,6 +676,18 @@ export function checkManifest(
 	}
 	if (manifest.jobs.length > 0 && !manifest.image)
 		errors.push('image: required when the package declares jobs');
+	const required = Object.keys(manifest.dependencies);
+	const optional = Object.keys(manifest.optionalDependencies);
+	for (const dependency of [...required, ...optional])
+		if (dependency === manifest.id) errors.push('dependencies: an extension cannot need itself');
+	for (const dependency of optional)
+		if (required.includes(dependency))
+			errors.push(`optionalDependencies: "${dependency}" is also in dependencies`);
+	for (const scope of manifest.scopes) {
+		const called = calledExtensionOf(scope);
+		if (called !== null && !required.includes(called) && !optional.includes(called))
+			errors.push(`scopes: "${scope}" needs "${called}" in dependencies or optionalDependencies`);
+	}
 	for (const scope of manifest.scopes) {
 		const setting = netSettingOf(scope);
 		if (setting === null) continue;

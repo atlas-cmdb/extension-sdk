@@ -36,6 +36,13 @@ beforeAll(async () => {
 			functions: {
 				report: (_input, ctx) =>
 					ctx.file({ contentType: 'text/csv', filename: 'report "1".csv', body: 'a,b\n1,2\n' }),
+				async neighbour(input, ctx) {
+					return {
+						version: ctx.extensions.version('redfish'),
+						missing: ctx.extensions.version('zammad'),
+						answer: await ctx.extensions.call('redfish', 'system-for-asset', input)
+					};
+				},
 				async upstream(_input, ctx) {
 					await ctx.fetch('https://zammad.example/api/v1/tickets', {
 						headers: { authorization: 'Token token=secret' }
@@ -115,6 +122,50 @@ describe('SDK 0.5', () => {
 			'x-atlas-upstream-authorization': 'Token token=secret',
 			'x-atlas-target': 'https://zammad.example/api/v1/tickets'
 		});
+	});
+
+	it('calls a function another extension shares, through Atlas', async () => {
+		const seen: { url?: string; authorization?: string; body: string }[] = [];
+		const atlas = createServer(async (req, res) => {
+			let body = '';
+			for await (const chunk of req) body += chunk;
+			seen.push({ url: req.url, authorization: req.headers.authorization, body });
+			res.writeHead(200, { 'content-type': 'application/json' }).end('{"result":{"power":"on"}}');
+		});
+		await new Promise<void>((resolve) => atlas.listen(0, resolve));
+		try {
+			const response = await call('/invoke/neighbour', { asset: 'a1' }, {
+				apiUrl: `http://127.0.0.1:${(atlas.address() as AddressInfo).port}/api/v1`,
+				extensions: { redfish: '1.2.0' }
+			});
+			expect(await response.json()).toEqual({
+				result: { version: '1.2.0', missing: null, answer: { power: 'on' } }
+			});
+			expect(seen).toEqual([
+				{
+					url: '/api/v1/organizations/org-a/extension/calls/redfish/system-for-asset',
+					authorization: 'Bearer atlasx_test',
+					body: '{"input":{"asset":"a1"}}'
+				}
+			]);
+		} finally {
+			atlas.close();
+		}
+	});
+
+	it('checks dependencies in the manifest', () => {
+		const manifest = {
+			id: 'rack-power',
+			name: 'Rack power',
+			version: '1.0.0',
+			publisher: 'datalab',
+			atlasApi: '^1.7',
+			scopes: ['extensions:call:redfish'],
+			dependencies: { redfish: '^1.1' }
+		};
+		expect(checkManifest(manifest).ok).toBe(true);
+		expect(checkManifest({ ...manifest, dependencies: {} }).ok).toBe(false);
+		expect(checkManifest({ ...manifest, dependencies: { redfish: 'latest please' } }).ok).toBe(false);
 	});
 
 	it('verifies webhook HMAC signatures in constant time', async () => {

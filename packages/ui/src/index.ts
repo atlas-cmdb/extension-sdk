@@ -21,6 +21,16 @@ export type AtlasContext = {
 		 */
 		fileUrl(fn: string, input?: unknown, options?: { inline?: boolean }): string;
 	};
+	/**
+	 * Atlas 1.7+ (`atlasApi` ^1.7): other extensions this one declares in `dependencies` or
+	 * `optionalDependencies`.
+	 */
+	extensions?: {
+		/** Installed version when the extension works in this organisation, else null. */
+		version(extension: string): string | null;
+		/** Call a function the other extension shares, as the signed-in user. */
+		call<T = unknown>(extension: string, fn: string, input?: unknown): Promise<T>;
+	};
 	/** Navigate inside the organisation: `navigate('x/<extension>/<page>')` or an absolute path. */
 	navigate(path: string): Promise<void>;
 	toast(message: string, variant?: 'success' | 'info' | 'warning' | 'danger'): void;

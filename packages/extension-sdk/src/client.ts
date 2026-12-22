@@ -404,6 +404,12 @@ export class AtlasClient {
 		return json;
 	}
 
+	/** A function another extension shares; use `ctx.extensions.call`. */
+	async callExtension<T = unknown>(extension: string, fn: string, input?: unknown): Promise<T> {
+		const path = `extension/calls/${encodeURIComponent(extension)}/${encodeURIComponent(fn)}`;
+		return (await this.post<{ result: T }>(path, { input: input ?? null })).result;
+	}
+
 	/** Members of the organisation (scope `member:read`). */
 	async members(): Promise<Member[]> {
 		return (await this.get<{ data: Member[] }>('members')).data;
