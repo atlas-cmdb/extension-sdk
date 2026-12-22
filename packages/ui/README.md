@@ -73,7 +73,8 @@ Dropdown, Tooltip, PopupMenu, Toaster, FloatingActionButton) use the browser's t
 (`<dialog>` / `popover`), so no clipped or transformed ancestor hides them.
 
 Icons are [Bootstrap Icons](https://icons.getbootstrap.com) by name. Atlas loads the icon font on
-every page; on a local preview page, or in a shadow root, import `@atlas-cmdb/ui/icons.css`.
+every page and hands its rules to extension elements; on a local preview page, import
+`@atlas-cmdb/ui/icons.css` (and adopt it into the element's shadow root).
 
 | Component | Props (snippets in *italics*) |
 | --- | --- |
@@ -90,6 +91,7 @@ every page; on a local preview page, or in a shadow root, import `@atlas-cmdb/ui
 | `Page` | `title`, `description`, `show_title`, `fit`; *prefix*, *suffix* (actions) |
 | `Row` / `Col` | Row: `gutters`, `fit`; Col: `xs` `sm` `md` `lg` `xl` `xxl` (1–12, `auto`, `none`), `fit` |
 | `Table` / `Item` | Table: `columns`, `rows`, `style`, `wrapperStyle`; *head* (header cells). Item: `type` (row, header, data, none), `data`, `onclick(event, data)`, `colspan` |
+| `DataGrid` | `columns` (`{ id, header, value?, cell?, sortable?, sortFirst?, width?, minWidth?, grow?, align?, muted?, wrap?, hideBelow?, list? }`), `rows` (null while loading), `label`, `rowKey`, `loading`, `error`, `empty` (text or snippet), `search`, `bind:sort`, `onsort` (the server sorts), `pageSize`, `onmore` and `total` (the server pages), `onactivate(row)`, `href(row)`, `plain`, `labels`; *details(row)* |
 | `StatusBadge` | `label` or *children*, `variant` (default, primary, secondary, info, success, warning, danger), `size` (xs, sm, md), `icon`, `dot`, `title`, `class` |
 | `EmptyState` | `title`, `description` (text or snippet), `icon`, `compact`, `class`; *actions* |
 | `Tabs` | `tabs` (`{ value, label, count? }` or `{ href, label, exact? }`), `bind:selected`, `onchange`, `variant` (pill, underline), `aria-label`, `class` |
@@ -104,6 +106,37 @@ every page; on a local preview page, or in a shadow root, import `@atlas-cmdb/ui
 | `Popout` | `bind:open`, `bind:host`, `name`, `title`, `width`, `height`, `class`, `onblocked`; *children(scope)*, *placeholder({ focus, close, window, popped })* |
 | `FloatingActionButton` | `label`, `icon`, `variant` and any `Button` prop; CSS `--fab-offset-bottom` |
 | `Toaster` | mount once; shows `toasts.push({ message, title?, variant?, duration?, progress?, icon?, actions?, onclick? })` |
+
+### Lists of data
+
+Use `DataGrid` for lists of records; `Table` / `Item` stay for free-form tables. Columns and rows
+are enough: loading, empty and "nothing matches" states, sorting, "Show more" after 100 rows and
+keyboard access come with it.
+
+```svelte
+<script lang="ts">
+	import { DataGrid, SearchBox, StatusBadge, type DataGridColumn } from '@atlas-cmdb/ui/components';
+
+	let rows = $state<Room[]>(); // undefined: still loading
+	let search = $state('');
+	const columns: DataGridColumn<Room>[] = [
+		{ id: 'name', header: 'Name', sortable: true, grow: 2, list: 'title' },
+		{ id: 'state', header: 'State', cell: state, width: 120, list: 'status' },
+		{ id: 'devices', header: 'Devices', value: (room) => room.devices.length, align: 'end', hideBelow: 700 }
+	];
+</script>
+
+{#snippet state(room: Room)}<StatusBadge label={room.state} variant="success" />{/snippet}
+
+<SearchBox size="lg" bind:value={search} />
+<DataGrid label="Rooms" {columns} {rows} {search} empty="No rooms yet" onactivate={(room) => open(room)} />
+```
+
+- **Cells** show the row's property named like the column's `id`, or `value(row)`, or a `cell` snippet.
+  With a `cell`, give a `value` too if the column sorts or should be found by `search`.
+- **Server-side lists**: `onsort` hands the sort to your function, `onmore` fetches the next page.
+- **Phones**: give columns a `list` role (`title`, `status`, `meta`, `end`) and rows narrower than
+  560 px become two lines. The headers, and so sorting, are not shown there.
 
 Helpers from `@atlas-cmdb/ui/components`: `toasts` (`push`, `delete`, `clear`, `list`, store
 `subscribe`), `theme` (a store of `'light' | 'dark'` that follows `<html data-theme>`),

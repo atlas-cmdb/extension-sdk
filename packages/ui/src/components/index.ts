@@ -28,6 +28,8 @@ export { default as StatusBadge } from './StatusBadge.svelte';
 export type { StatusBadgeProps, StatusVariant } from './StatusBadge.svelte';
 export { default as EmptyState } from './EmptyState.svelte';
 export type { EmptyStateProps } from './EmptyState.svelte';
+export { default as DataGrid } from './DataGrid.svelte';
+export type { DataGridColumn, DataGridLabels, DataGridProps, GridSort, GridValue, SortDirection } from './DataGrid.svelte';
 export { default as Table } from './Table.svelte';
 export type { TableColumn, TableProps, TableRow } from './Table.svelte';
 export { default as Item } from './Item.svelte';
